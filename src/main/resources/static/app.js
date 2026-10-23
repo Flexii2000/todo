@@ -157,9 +157,7 @@
     const x = el("button", "x del", "Löschen");
     x.type = "button";
     x.title = "Wirklich löschen, nicht nur ausblenden";
-    x.addEventListener("click", () => {
-      if (confirm("„" + todo.title + "“ endgültig löschen?")) run("DELETE", "todos/" + todo.id);
-    });
+    x.addEventListener("click", () => run("DELETE", "todos/" + todo.id));
     actions.append(x);
     return li;
   }
