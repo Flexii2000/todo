@@ -2,6 +2,7 @@ package com.fherrmann.todo.service;
 
 import com.fherrmann.todo.dto.AreaRequest;
 import com.fherrmann.todo.dto.Board;
+import com.fherrmann.todo.dto.TodayOrder;
 import com.fherrmann.todo.dto.TodoRequest;
 import com.fherrmann.todo.dto.ReminderRequest;
 import com.fherrmann.todo.model.Area;
@@ -20,10 +21,17 @@ import java.net.URISyntaxException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -74,6 +82,7 @@ public class TodoService {
 
     Board board(TodoData data, boolean includeHidden) {
         Instant now = Instant.now(clock);
+        Set<String> inToday = new HashSet<>(data.today());
         List<Board.AreaView> areas = new ArrayList<>();
         int hiddenTotal = 0;
         List<Area> sorted = new ArrayList<>(data.areas());
@@ -98,24 +107,118 @@ public class TodoService {
                     if (!child.isDone()) {
                         open++;
                     }
-                    children.add(view(child, List.of()));
+                    children.add(view(child, List.of(), inToday));
                 }
                 if (!todo.isDone()) {
                     open++;
                 }
-                tops.add(view(todo, children));
+                tops.add(view(todo, children, inToday));
             }
             hiddenTotal += hidden;
             areas.add(new Board.AreaView(area.id(), area.name(), area.position(), open, hidden, tops));
         }
-        return new Board(areas, includeHidden, hiddenTotal, now);
+        Set<String> shownToday = new HashSet<>();
+        Board.TodayView today = today(data, now, includeHidden, inToday, shownToday);
+        // Aufgaben ohne Bereich gibt es nur in „Heute" - was dort ausgeblendet ist,
+        // zaehlt zu den aelteren erledigten wie das aus den Bereichen.
+        hiddenTotal += (int) data.todos().stream()
+                .filter(t -> t.isAdHoc() && !shownToday.contains(t.id())).count();
+        return new Board(areas, today, includeHidden, hiddenTotal, now);
     }
 
-    /** Offene zuerst (aelteste oben), Erledigte dahinter (zuletzt erledigte oben). */
+    /**
+     * „Heute": die geholten Aufgaben in Felix' Reihenfolge. Offene oben, darunter
+     * was heute erledigt wurde - Erledigtes von gestern ist hier weg, auch wenn es
+     * in seinem Bereich noch drei Tage durchgestrichen steht. Eine geholte
+     * Hauptaufgabe bringt ihre Unteraufgaben mit; eine einzeln geholte
+     * Unteraufgabe steht fuer sich, mit dem Text der Aufgabe darueber.
+     */
+    private Board.TodayView today(TodoData data, Instant now, boolean includeHidden, Set<String> inToday,
+                                  Set<String> shown) {
+        LocalDate day = LocalDate.now(clock);
+        Map<String, Todo> byId = new HashMap<>();
+        for (Todo todo : data.todos()) {
+            byId.put(todo.id(), todo);
+        }
+        Map<String, Area> areas = new HashMap<>();
+        for (Area area : data.areas()) {
+            areas.put(area.id(), area);
+        }
+        List<String> order = new ArrayList<>(new LinkedHashSet<>(data.today()));
+        // Aufgaben ohne Bereich stehen beim Anlegen schon in der Liste; fehlt eine
+        // trotzdem, steht sie hinten statt nirgends.
+        for (Todo todo : sortedTodos(data, null, null)) {
+            if (!inToday.contains(todo.id())) {
+                order.add(todo.id());
+            }
+        }
+        List<Board.TodayItem> open = new ArrayList<>();
+        List<Board.TodayItem> done = new ArrayList<>();
+        int openCount = 0;
+        for (String id : order) {
+            Todo todo = byId.get(id);
+            if (todo == null) {
+                continue;
+            }
+            Todo parent = todo.parentId() == null ? null : byId.get(todo.parentId());
+            Area area = todo.isAdHoc() ? null : areas.get(todo.areaId());
+            if ((!todo.isAdHoc() && area == null) || (parent != null && coveredByParent(parent, inToday))) {
+                continue;
+            }
+            // Eine Unteraufgabe haengt am Schicksal ihrer Aufgabe - wie im Bereich.
+            if (!includeHidden && (!isToday(todo, day) || (parent != null && !isVisible(parent, now)))) {
+                continue;
+            }
+            List<Board.TodoView> children = new ArrayList<>();
+            if (parent == null) {
+                for (Todo child : sortedTodos(data, todo.areaId(), todo.id())) {
+                    if (!includeHidden && !isToday(child, day)) {
+                        continue;
+                    }
+                    if (!child.isDone()) {
+                        openCount++;
+                    }
+                    shown.add(child.id());
+                    children.add(view(child, List.of(), inToday));
+                }
+            }
+            shown.add(todo.id());
+            Board.TodayItem item = new Board.TodayItem(todo.areaId(), area == null ? null : area.name(),
+                    parent == null ? null : parent.id(), parent == null ? null : parent.title(),
+                    view(todo, children, inToday));
+            if (todo.isDone()) {
+                done.add(item);
+            } else {
+                openCount++;
+                open.add(item);
+            }
+        }
+        done.sort(Comparator.comparing((Board.TodayItem i) -> i.todo().doneAt()).reversed());
+        open.addAll(done);
+        return new Board.TodayView(openCount, open);
+    }
+
+    /** Offen, oder heute erledigt - so lange steht etwas in „Heute". */
+    private boolean isToday(Todo todo, LocalDate day) {
+        return !todo.isDone() || !LocalDate.ofInstant(todo.doneAt(), clock.getZone()).isBefore(day);
+    }
+
+    /**
+     * Ob eine Unteraufgabe schon mit ihrer Aufgabe in „Heute" steht - dann wird
+     * sie nicht noch einmal einzeln gefuehrt.
+     */
+    private static boolean coveredByParent(Todo parent, Set<String> inToday) {
+        return parent.isAdHoc() || inToday.contains(parent.id());
+    }
+
+    /**
+     * Offene zuerst (aelteste oben), Erledigte dahinter (zuletzt erledigte oben).
+     * Bereich {@code null}: die Aufgaben ohne Bereich.
+     */
     private static List<Todo> sortedTodos(TodoData data, String areaId, String parentId) {
         List<Todo> todos = new ArrayList<>();
         for (Todo todo : data.todos()) {
-            if (todo.areaId().equals(areaId)
+            if (Objects.equals(todo.areaId(), areaId)
                     && (parentId == null ? todo.parentId() == null : parentId.equals(todo.parentId()))) {
                 todos.add(todo);
             }
@@ -135,10 +238,11 @@ public class TodoService {
         return !todo.isDone() || todo.doneAt().plus(doneVisible).isAfter(now);
     }
 
-    private Board.TodoView view(Todo todo, List<Board.TodoView> children) {
+    private Board.TodoView view(Todo todo, List<Board.TodoView> children, Set<String> inToday) {
         return new Board.TodoView(todo.id(), todo.title(), todo.link(), todo.createdAt(), todo.doneAt(),
                 todo.isDone() ? todo.doneAt().plus(doneVisible) : null,
                 todo.dueAt(),
+                inToday.contains(todo.id()),
                 todo.reminders().stream()
                         .sorted(Comparator.comparing(Reminder::at))
                         .map(r -> new Board.ReminderView(r.id(), r.at(), r.sentAt()))
@@ -160,7 +264,7 @@ public class TodoService {
             int position = data.areas().stream().mapToInt(Area::position).max().orElse(-1) + 1;
             List<Area> areas = new ArrayList<>(data.areas());
             areas.add(new Area(TodoRepository.newId(), name, position, Instant.now(clock)));
-            return save(new TodoData(areas, data.todos()));
+            return save(data.withAreas(areas));
         }
     }
 
@@ -175,7 +279,7 @@ public class TodoService {
                         ? new Area(existing.id(), name, existing.position(), existing.createdAt())
                         : area);
             }
-            return save(new TodoData(areas, data.todos()));
+            return save(data.withAreas(areas));
         }
     }
 
@@ -184,9 +288,16 @@ public class TodoService {
         synchronized (repository) {
             TodoData data = repository.load();
             findArea(data, id);
+            Set<String> gone = new HashSet<>();
+            for (Todo todo : data.todos()) {
+                if (id.equals(todo.areaId())) {
+                    gone.add(todo.id());
+                }
+            }
             return save(new TodoData(
                     data.areas().stream().filter(a -> !a.id().equals(id)).toList(),
-                    data.todos().stream().filter(t -> !t.areaId().equals(id)).toList()));
+                    data.todos().stream().filter(t -> !gone.contains(t.id())).toList(),
+                    data.today().stream().filter(t -> !gone.contains(t)).toList()));
         }
     }
 
@@ -215,24 +326,38 @@ public class TodoService {
         return board;
     }
 
+    /**
+     * Ohne Bereich nur mit {@code today}: eine Aufgabe, die in „Heute" angelegt
+     * wird und keiner Liste gehoert. Ein fehlender Bereich ohne das bleibt ein
+     * Fehler - sonst landete jede Aufgabe eines Clients, der das Feld vergisst,
+     * still in „Heute".
+     */
     private Board addTodo(TodoData data, TodoRequest request, String title, String link, String clientId) {
-        if (request.areaId() == null) {
+        if (request.areaId() == null && !request.wantsToday()) {
             throw badRequest("Zu welchem Bereich gehört die Aufgabe?");
         }
-        findArea(data, request.areaId());
+        if (request.areaId() != null) {
+            findArea(data, request.areaId());
+        }
+        Todo parent = null;
         if (request.parentId() != null) {
-            Todo parent = findTodo(data, request.parentId());
+            parent = findTodo(data, request.parentId());
             if (parent.parentId() != null) {
                 throw badRequest("Eine Unteraufgabe kann keine Unteraufgaben haben.");
             }
-            if (!parent.areaId().equals(request.areaId())) {
+            if (!Objects.equals(parent.areaId(), request.areaId())) {
                 throw badRequest("Die Aufgabe darüber liegt in einem anderen Bereich.");
             }
         }
+        String id = clientId != null ? clientId : TodoRepository.newId();
         List<Todo> todos = new ArrayList<>(data.todos());
-        todos.add(new Todo(clientId != null ? clientId : TodoRepository.newId(), request.areaId(), request.parentId(),
+        todos.add(new Todo(id, request.areaId(), request.parentId(),
                 title, link, Instant.now(clock), null, request.dueAt(), List.of()));
-        return save(new TodoData(data.areas(), todos));
+        List<String> today = new ArrayList<>(data.today());
+        if (request.wantsToday() && (parent == null || !coveredByParent(parent, new HashSet<>(today)))) {
+            today.add(id);
+        }
+        return save(new TodoData(data.areas(), todos, today));
     }
 
     /**
@@ -261,7 +386,7 @@ public class TodoService {
             String title = cleanTitle(request);
             TodoData data = repository.load();
             findTodo(data, id);
-            return save(new TodoData(data.areas(), data.todos().stream()
+            return save(data.withTodos(data.todos().stream()
                     .map(t -> t.id().equals(id) ? t.withTitleAndDueAt(title, request.dueAt()) : t).toList()));
         }
     }
@@ -298,7 +423,7 @@ public class TodoService {
     }
 
     private static TodoData replace(TodoData data, Todo updated) {
-        return new TodoData(data.areas(), data.todos().stream()
+        return data.withTodos(data.todos().stream()
                 .map(t -> t.id().equals(updated.id()) ? updated : t).toList());
     }
 
@@ -308,7 +433,7 @@ public class TodoService {
             TodoData data = repository.load();
             findTodo(data, id);
             Instant now = Instant.now(clock);
-            return save(new TodoData(data.areas(), data.todos().stream()
+            return save(data.withTodos(data.todos().stream()
                     .map(t -> t.id().equals(id) && !t.isDone() ? t.withDoneAt(now) : t).toList()));
         }
     }
@@ -318,7 +443,7 @@ public class TodoService {
         synchronized (repository) {
             TodoData data = repository.load();
             findTodo(data, id);
-            return save(new TodoData(data.areas(), data.todos().stream()
+            return save(data.withTodos(data.todos().stream()
                     .map(t -> t.id().equals(id) ? t.withDoneAt(null) : t).toList()));
         }
     }
@@ -328,8 +453,82 @@ public class TodoService {
         synchronized (repository) {
             TodoData data = repository.load();
             findTodo(data, id);
-            return save(new TodoData(data.areas(), data.todos().stream()
-                    .filter(t -> !t.id().equals(id) && !id.equals(t.parentId())).toList()));
+            Set<String> gone = new HashSet<>();
+            for (Todo todo : data.todos()) {
+                if (todo.id().equals(id) || id.equals(todo.parentId())) {
+                    gone.add(todo.id());
+                }
+            }
+            return save(new TodoData(data.areas(),
+                    data.todos().stream().filter(t -> !gone.contains(t.id())).toList(),
+                    data.today().stream().filter(t -> !gone.contains(t)).toList()));
+        }
+    }
+
+    // MARK: - Heute
+
+    /**
+     * Holt eine Aufgabe nach „Heute", ans Ende. Steht sie schon dort - selbst
+     * oder mit ihrer Aufgabe darueber -, aendert sich nichts. Eine Hauptaufgabe
+     * bringt ihre Unteraufgaben mit; einzeln geholte fallen dabei aus der Liste,
+     * sonst stuenden sie doppelt da.
+     */
+    public Board addToToday(String id) {
+        synchronized (repository) {
+            TodoData data = repository.load();
+            Todo todo = findTodo(data, id);
+            Set<String> inToday = new HashSet<>(data.today());
+            Todo parent = todo.parentId() == null ? null : findTodo(data, todo.parentId());
+            if (todo.isAdHoc() || inToday.contains(id) || (parent != null && coveredByParent(parent, inToday))) {
+                return board(data, false);
+            }
+            Set<String> children = new HashSet<>();
+            for (Todo other : data.todos()) {
+                if (id.equals(other.parentId())) {
+                    children.add(other.id());
+                }
+            }
+            List<String> today = new ArrayList<>(data.today().stream().filter(t -> !children.contains(t)).toList());
+            today.add(id);
+            return save(data.withToday(today));
+        }
+    }
+
+    /**
+     * Nimmt eine Aufgabe aus „Heute" - in ihrem Bereich bleibt sie. Eine Aufgabe
+     * ohne Bereich hat kein Woanders; sie wird abgehakt oder geloescht.
+     */
+    public Board removeFromToday(String id) {
+        synchronized (repository) {
+            TodoData data = repository.load();
+            if (findTodo(data, id).isAdHoc()) {
+                throw badRequest("Eine Aufgabe ohne Bereich gibt es nur in Heute.");
+            }
+            return save(data.withToday(data.today().stream().filter(t -> !t.equals(id)).toList()));
+        }
+    }
+
+    /**
+     * Die Reihenfolge, wie sie nach dem Ziehen zu sehen ist. Kennungen, die nicht
+     * (mehr) in „Heute" stehen, zaehlen nicht; was in „Heute" steht, aber nicht
+     * mitkam - eben auf einem anderen Geraet geholt, oder Erledigtes von gestern -,
+     * rutscht ans Ende statt verloren zu gehen.
+     */
+    public Board orderToday(TodayOrder order) {
+        synchronized (repository) {
+            if (order == null || order.ids() == null) {
+                throw badRequest("Welche Reihenfolge?");
+            }
+            TodoData data = repository.load();
+            Set<String> current = new LinkedHashSet<>(data.today());
+            Set<String> next = new LinkedHashSet<>();
+            for (String id : order.ids()) {
+                if (current.contains(id)) {
+                    next.add(id);
+                }
+            }
+            next.addAll(current);
+            return save(data.withToday(List.copyOf(next)));
         }
     }
 

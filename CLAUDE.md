@@ -30,6 +30,11 @@ Tab in der iOS-App Fokus (`~/Server-Projects/cockpit-ios`).
   kleingeschriebene UUID): Fokus zeigt offline Angelegtes sofort und schickt es
   später. Dieselbe Kennung zweimal legt nichts doppelt an. Schreiber teilen sich
   eine Sperre (`synchronized (repository)`) - auch der `ReminderScheduler`.
+- **„Heute" ist eine Liste von Kennungen** (`TodoData.today`), keine Eigenschaft
+  der Aufgabe: so ist die Reihenfolge ein einziges `PUT /api/today`. Erledigtes
+  bleibt darin; ob es zu sehen ist (heute erledigt), entscheidet das Lesen.
+  Aufgaben **ohne Bereich** (`areaId: null`) gibt es nur dort — jeder Code, der
+  `areaId()` vergleicht, muss `null` aushalten. Regeln im README.
 - **Erinnerungen schickt der Dienst**, nicht die App (`ReminderScheduler`,
   jede Minute). Eine erledigte Aufgabe erinnert an nichts mehr; eine um mehr
   als eine Stunde verpasste Erinnerung ist verpasst. Beides wird als

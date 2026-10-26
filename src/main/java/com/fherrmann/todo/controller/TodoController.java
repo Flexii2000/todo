@@ -5,6 +5,7 @@ import com.fherrmann.todo.dto.DeviceRegistration;
 import com.fherrmann.todo.dto.ReminderRequest;
 import com.fherrmann.todo.push.DeviceTokens;
 import com.fherrmann.todo.dto.Board;
+import com.fherrmann.todo.dto.TodayOrder;
 import com.fherrmann.todo.dto.TodoRequest;
 import com.fherrmann.todo.service.TodoService;
 import org.springframework.http.HttpStatus;
@@ -97,5 +98,23 @@ public class TodoController {
     @DeleteMapping("/todos/{id}")
     public Board deleteTodo(@PathVariable String id) {
         return service.deleteTodo(id);
+    }
+
+    /** Nach „Heute" holen, ans Ende - noch einmal holen aendert nichts. */
+    @PostMapping("/todos/{id}/today")
+    public Board addToToday(@PathVariable String id) {
+        return service.addToToday(id);
+    }
+
+    /** Aus „Heute" nehmen; im Bereich bleibt die Aufgabe. */
+    @DeleteMapping("/todos/{id}/today")
+    public Board removeFromToday(@PathVariable String id) {
+        return service.removeFromToday(id);
+    }
+
+    /** Die Reihenfolge in „Heute", zuerst oben. */
+    @PutMapping("/today")
+    public Board orderToday(@RequestBody TodayOrder order) {
+        return service.orderToday(order);
     }
 }

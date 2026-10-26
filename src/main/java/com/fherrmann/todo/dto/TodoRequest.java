@@ -21,17 +21,29 @@ import java.time.LocalDate;
  * sie sofort und schickt sie spaeter - Haken und Aenderungen dazwischen
  * brauchen schon eine Kennung, und ein zweites Senden derselben Aufgabe darf
  * keine zweite anlegen. Fehlt sie, vergibt der Dienst eine.
+ *
+ * <p>{@code today} nur beim Anlegen: die Aufgabe steht gleich in „Heute". Ohne
+ * Bereich ist es eine Aufgabe, die nur dort steht - in „Heute" angelegt.
  */
 public record TodoRequest(String areaId, String parentId, String title, LocalDate dueAt, String link,
-                          Notification notification, String id) {
+                          Notification notification, String id, Boolean today) {
 
     public TodoRequest(String areaId, String parentId, String title, LocalDate dueAt, String link) {
-        this(areaId, parentId, title, dueAt, link, null, null);
+        this(areaId, parentId, title, dueAt, link, null, null, null);
     }
 
     public TodoRequest(String areaId, String parentId, String title, LocalDate dueAt, String link,
                        Notification notification) {
-        this(areaId, parentId, title, dueAt, link, notification, null);
+        this(areaId, parentId, title, dueAt, link, notification, null, null);
+    }
+
+    public TodoRequest(String areaId, String parentId, String title, LocalDate dueAt, String link,
+                       Notification notification, String id) {
+        this(areaId, parentId, title, dueAt, link, notification, id, null);
+    }
+
+    public boolean wantsToday() {
+        return Boolean.TRUE.equals(today);
     }
 
     /** Was als Push in der Fokus-App erscheint; ein Tipp oeffnet den Link der Aufgabe. */

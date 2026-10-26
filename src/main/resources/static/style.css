@@ -10,12 +10,20 @@
   --muted:#898781; --grid:#2c2c2a; --ring:rgba(255,255,255,.10);
   --accent:#ff9f3c; --danger:#e06c5c; } }
 * { box-sizing:border-box; }
+/* Sonst gewinnt display:grid des Bretts gegen das hidden der Reiter. */
+[hidden] { display:none !important; }
 body { margin:0; background:var(--plane); color:var(--ink);
   font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
 .wrap { max-width:72rem; margin:0 auto; padding:1.5rem clamp(1rem,2.5vw,2rem) 4rem; }
 header { display:flex; justify-content:space-between; align-items:baseline; gap:1rem;
   flex-wrap:wrap; margin-bottom:1.25rem; }
 h1 { font-size:1.35rem; margin:0; letter-spacing:-.01em; }
+/* Die Reiter sehen aus wie die Ueberschrift, die vorher dort stand. */
+.tabs { display:flex; gap:1.1rem; align-items:baseline; }
+.tab { font-size:1.35rem; font-weight:700; letter-spacing:-.01em; color:var(--muted);
+  text-decoration:none; }
+.tab:hover { color:var(--ink-2); }
+.tab.on { color:var(--ink); }
 .stamp { color:var(--muted); font-size:.8125rem; }
 .banner { background:rgba(192,57,43,.12); color:var(--danger); border-radius:.5rem;
   padding:.6rem .9rem; font-size:.875rem; margin:0 0 1rem; }
@@ -38,7 +46,9 @@ li.todo { display:flex; align-items:flex-start; gap:.55rem; padding:.3rem 0; min
 li.todo .actions { margin-left:auto; display:flex; gap:.2rem; align-items:center; }
 li.todo input[type=checkbox] { width:1.15rem; height:1.15rem; margin:.2rem 0 0; flex:none;
   accent-color:var(--accent); }
-li.todo .title { flex:1 1 11rem; min-width:0; overflow-wrap:anywhere; }
+/* 9rem statt 11: mit der Sonne fuer „Heute" passten die Knoepfe neben einer
+   Unteraufgabe sonst nicht mehr in die Kachel und rutschten in jede zweite Zeile. */
+li.todo .title { flex:1 1 9rem; min-width:0; overflow-wrap:anywhere; }
 li.todo.done .title { text-decoration:line-through; color:var(--muted); }
 li.todo .due { color:var(--muted); font-size:.75rem; margin-left:.45rem; white-space:nowrap; }
 li.todo .due.overdue { color:var(--danger); font-weight:600; }
@@ -50,6 +60,11 @@ li.todo .link { display:inline-block; margin-left:.3rem; padding:0 .3rem; border
 li.todo .link:hover { background:var(--grid); }
 li.todo.done .link { color:var(--muted); }
 li.todo .del { font-size:.75rem; }
+li.todo .pin { display:flex; align-items:center; padding:.2rem .3rem; }
+li.todo .pin svg { width:.95rem; height:.95rem; }
+li.todo .pin.on { color:var(--accent); }
+li.todo .crumb { color:var(--muted); margin-right:.35rem; }
+li.todo .where { color:var(--muted); font-size:.75rem; margin-left:.45rem; white-space:nowrap; }
 /* Das Detailfeld unter einer Aufgabe */
 .details { margin:.1rem 0 .4rem 1.75rem; padding:.55rem .7rem; border:1px solid var(--ring);
   border-radius:.5rem; background:var(--plane); display:flex; flex-direction:column; gap:.4rem;
@@ -67,6 +82,18 @@ li.todo .del { font-size:.75rem; }
 li.todo .x, .area .x { border:0; background:none; color:var(--muted); cursor:pointer;
   font:inherit; font-size:.8125rem; padding:.1rem .35rem; border-radius:.35rem; flex:none; }
 li.todo .x:hover, .area .x:hover { color:var(--danger); background:var(--grid); }
+li.todo .pin:hover { color:var(--accent); }
+
+/* „Heute": eine Liste, nicht breiter als zum Lesen noetig. Die Unteraufgaben
+   ruecken unter den Text, also um Griff und Haken weiter als im Bereich. */
+.today { max-width:42rem; }
+ul.ranked > li.item > ul.todos { margin:0; }
+ul.ranked ul.todos ul.todos { margin-left:3.2rem; }
+ul.ranked > li.item { border-radius:.5rem; }
+ul.ranked > li.item.dragging { background:var(--plane); box-shadow:0 0 0 1px var(--ring); }
+li.todo .grip { flex:none; width:1rem; color:var(--muted); cursor:grab; user-select:none;
+  touch-action:none; text-align:center; }
+li.item.dragging .grip { cursor:grabbing; }
 
 form.add { display:flex; gap:.5rem; margin-top:.3rem; }
 form.add input { flex:1; min-width:0; font:inherit; font-size:.9375rem; padding:.45rem .6rem;

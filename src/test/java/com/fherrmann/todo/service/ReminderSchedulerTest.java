@@ -54,7 +54,7 @@ class ReminderSchedulerTest {
     }
 
     private static TodoData data(Todo todo) {
-        return new TodoData(List.of(new Area("uni", "Uni", 0, NOW)), List.of(todo));
+        return new TodoData(List.of(new Area("uni", "Uni", 0, NOW)), List.of(todo), List.of(todo.id()));
     }
 
     @Test
@@ -104,12 +104,13 @@ class ReminderSchedulerTest {
         Todo neu = new Todo("t2", "uni", null, "Neu", null, NOW, null, null, List.of());
         when(apns.send(anyString(), anyString(), anyString())).thenAnswer(inv -> {
             TodoData now = stored.get();
-            stored.set(new TodoData(now.areas(), java.util.stream.Stream.concat(now.todos().stream(),
+            stored.set(now.withTodos(java.util.stream.Stream.concat(now.todos().stream(),
                     java.util.stream.Stream.of(neu)).toList()));
             return true;
         });
         scheduler.sendDueReminders();
         assertEquals(2, stored.get().todos().size(), "die neue Aufgabe ist noch da");
+        assertEquals(List.of("t1"), stored.get().today(), "Heute bleibt beim Vermerken stehen");
         assertNotNull(stored.get().todos().get(0).reminders().get(0).sentAt());
     }
 

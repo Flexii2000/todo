@@ -70,7 +70,7 @@ public class TodoRepository {
                 new Area(newId(), "Privat", 0, now),
                 new Area(newId(), "Uni", 1, now),
                 new Area(newId(), "Server", 2, now)),
-                List.of());
+                List.of(), List.of());
     }
 
     public static String newId() {

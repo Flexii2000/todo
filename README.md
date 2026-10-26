@@ -4,7 +4,8 @@ Aufgaben in Bereichen — Privat, Uni, Server, und was sonst noch kommt. Ein
 Spring-Boot-Dienst unter `fherrmann.com/todo` im privaten Bereich: im Browser
 stehen die Bereiche als **Kacheln nebeneinander** (auf dem Handy
 untereinander), in der iOS-App Fokus (`~/Server-Projects/cockpit-ios`) als
-Seiten im selben Tab.
+Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
+(`#heute`), in Fokus ein Umschalter oben im To-Do-Tab.
 
 ## Was es kann
 
@@ -18,6 +19,24 @@ Seiten im selben Tab.
 - Offene Aufgaben oben (älteste zuerst), erledigte darunter (zuletzt
   erledigte zuerst).
 - **Fälligkeit** je Aufgabe — eine Anzeige, überfällig heißt rot, mehr nicht.
+- **Heute** (seit 2026-10-26): einzelne Aufgaben aus den Bereichen holen (im
+  Browser die Sonne in der Zeile, in Fokus Wischen nach rechts oder das Menü)
+  und dort in eine eigene Reihenfolge ziehen — zuerst oben. Dazu Aufgaben,
+  die **keiner Liste** gehören: in „Heute" angelegt, nur dort zu sehen.
+  Regeln, alle von Felix entschieden:
+  - **Kein Tagesreset.** Was geholt ist, bleibt, bis es erledigt oder
+    rausgenommen ist.
+  - **Erledigtes bis Mitternacht.** Heute Abgehaktes steht durchgestrichen
+    unten (zuletzt erledigte oben), ab dem nächsten Tag ist es aus „Heute"
+    weg — im Bereich steht es weiter drei Tage. Eine Aufgabe ohne Bereich ist
+    danach nirgends mehr zu sehen, zählt aber zu den „älteren erledigten".
+  - **Unteraufgaben:** eine geholte Hauptaufgabe bringt ihre Unteraufgaben
+    mit (von denen Erledigtes ebenfalls nur bis Mitternacht). Eine
+    Unteraufgabe lässt sich auch einzeln holen, dann steht der Text der
+    Aufgabe darüber davor („Hausarbeit › Gliederung"). Wird danach die ganze
+    Aufgabe geholt, fällt die einzelne aus der Liste — sonst stünde sie doppelt.
+  - Neu Geholtes kommt **ans Ende**. Rausnehmen lässt die Aufgabe in ihrem
+    Bereich; eine ohne Bereich lässt sich nur abhaken oder löschen.
 - **Link** je Aufgabe, optional — für Aufgaben, die ein anderer Dienst anlegt
   (Torbens Feature-Wünsche landen als Unteraufgabe unter „Healthy“ mit Link
   auf ihre Wunsch-Seite). Im Browser und in Fokus ein kleines ↗ neben dem
@@ -59,7 +78,7 @@ Antwort ist das ganze Brett** (`Board`).
 | POST | `/api/areas` | `{name}` → 201 |
 | PUT | `/api/areas/{id}` | `{name}` |
 | DELETE | `/api/areas/{id}` | samt Aufgaben |
-| POST | `/api/todos` | `{areaId, parentId?, title, link?, notification?, id?}` → 201; `notification` = `{title, body}`; `id` siehe unten |
+| POST | `/api/todos` | `{areaId, parentId?, title, link?, notification?, id?, today?}` → 201; `notification` = `{title, body}`; `id` siehe unten; `today: true` holt sie gleich nach „Heute" — ohne `areaId` ist es eine Aufgabe ohne Bereich (ohne `today` bleibt ein fehlender Bereich ein 400) |
 | PUT | `/api/todos/{id}` | `{title, dueAt?}` — fehlt `dueAt`, gibt es keine Fälligkeit mehr; der Link bleibt, wie er ist |
 | POST | `/api/todos/{id}/reminders` | `{at}` (Zeitpunkt mit Zone, nur Zukunft) → 201 |
 | DELETE | `/api/todos/{id}/reminders/{rid}` | Erinnerung entfernen |
@@ -67,13 +86,23 @@ Antwort ist das ganze Brett** (`Board`).
 | POST | `/api/todos/{id}/done` | abhaken (idempotent, der erste Zeitpunkt bleibt) |
 | DELETE | `/api/todos/{id}/done` | Haken zurück |
 | DELETE | `/api/todos/{id}` | wirklich löschen, samt Unteraufgaben |
+| POST | `/api/todos/{id}/today` | nach „Heute" holen, ans Ende (idempotent; steht ihre Aufgabe schon dort, passiert nichts) |
+| DELETE | `/api/todos/{id}/today` | aus „Heute" nehmen; bei einer Aufgabe ohne Bereich 400 |
+| PUT | `/api/today` | `{ids}` — die Reihenfolge, zuerst oben. Unbekannte Kennungen zählen nicht, nicht genannte rutschen ans Ende |
 
 ```
-Board     areas[], includesHidden, hiddenDoneCount, now
+Board     areas[], today, includesHidden, hiddenDoneCount, now
 AreaView  id, name, position, openCount, hiddenDoneCount, todos[]
 TodoView  id, title, link | null, createdAt, doneAt | null, visibleUntil | null,
-          dueAt | null, reminders[] {id, at, sentAt | null}, children[]
+          dueAt | null, today, reminders[] {id, at, sentAt | null}, children[]
+TodayView openCount, items[]
+TodayItem areaId | null, areaName | null, parentId | null, parentTitle | null, todo (TodoView)
 ```
+
+`TodoView.today` heißt: selbst geholt. Eine Unteraufgabe, die mit ihrer
+Aufgabe in „Heute" steht, hat `false`. `today.items` kommt fertig sortiert:
+offene in Felix' Reihenfolge, dann heute erledigte. Aufgaben ohne Bereich
+stehen nur dort, nie in `areas`.
 
 Fehler kommen als Klartext (`Eine Aufgabe braucht einen Text.`).
 
@@ -105,9 +134,12 @@ Verschicken seinen alten Stand zurück, und was in der Zwischenzeit dazukam, war
 
 ## Daten
 
-`data/todo.json` — Bereiche und Aufgaben. Geschrieben wird erst daneben, dann
-umbenannt. Neue Felder sind optional: eine ältere Datei ohne `link` (oder
-ohne `reminders`) lädt weiter, dann eben ohne. Kein Archiv-Mechanismus:
+`data/todo.json` — Bereiche, Aufgaben und `today`, die Kennungen in „Heute"
+in Felix' Reihenfolge (Aufgaben ohne Bereich haben `areaId: null`). Geschrieben
+wird erst daneben, dann umbenannt. Neue Felder sind optional: eine ältere Datei
+ohne `link`, `reminders` oder `today` lädt weiter, dann eben ohne. Wer
+`TodoData` ändert, nimmt `today` mit (`withTodos`, `withAreas`) — einen
+Konstruktor mit nur zwei Feldern gibt es absichtlich nicht mehr. Kein Archiv-Mechanismus:
 „verschwunden" ist eine Frage der Sichtfrist beim Lesen, nicht des Speicherns.
 
 ## Betrieb

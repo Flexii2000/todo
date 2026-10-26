@@ -56,7 +56,7 @@ class TodoServiceTest {
         stored.set(new TodoData(List.of(
                 new Area("privat", "Privat", 0, NOW.minus(Duration.ofDays(30))),
                 new Area("uni", "Uni", 1, NOW.minus(Duration.ofDays(30)))),
-                List.of()));
+                List.of(), List.of()));
     }
 
     private String firstTodoId(Board board, int areaIndex) {

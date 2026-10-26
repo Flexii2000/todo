@@ -74,7 +74,8 @@ public class ReminderScheduler {
                 // wird als "geschickt" abgehakt, damit er nicht ewig faellig bleibt.
                 boolean missed = todo.isDone() || now.getEpochSecond() - reminder.at().getEpochSecond() > MAX_LATE_SECONDS;
                 if (!missed) {
-                    send(todo, areaNames.getOrDefault(todo.areaId(), ""));
+                    // Ohne Bereich steht die Aufgabe nur in „Heute" - das ist dann ihr Ort.
+                    send(todo, todo.isAdHoc() ? "Heute" : areaNames.getOrDefault(todo.areaId(), ""));
                 }
                 handled.computeIfAbsent(todo.id(), id -> new HashSet<>()).add(reminder.id());
             }
@@ -98,7 +99,7 @@ public class ReminderScheduler {
                         .map(r -> ids.contains(r.id()) && r.sentAt() == null ? r.withSentAt(now) : r)
                         .toList()));
             }
-            repository.save(new TodoData(fresh.areas(), todos));
+            repository.save(fresh.withTodos(todos));
         }
     }
 

@@ -1,9 +1,11 @@
-// Das Brett: Bereiche als Kacheln, Aufgaben mit Unteraufgaben. Jede Antwort
-// des Dienstes ist das ganze Brett - hier wird nur gezeichnet, nie gerechnet.
+// Das Brett: Bereiche als Kacheln, Aufgaben mit Unteraufgaben - und daneben
+// „Heute", die geholten Aufgaben in eigener Reihenfolge. Jede Antwort des
+// Dienstes ist das ganze Brett - hier wird nur gezeichnet, nie gerechnet.
 (function () {
   "use strict";
 
   const boardEl = document.getElementById("board");
+  const todayEl = document.getElementById("today");
   const banner = document.getElementById("banner");
   const archive = document.getElementById("archive");
   let showAll = false;
@@ -122,7 +124,30 @@
     return a;
   }
 
-  function todoItem(area, todo, isChild) {
+  // Die Sonne fuer „Heute": ausgefuellt, wenn die Aufgabe dort steht.
+  function sun(filled) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("aria-hidden", "true");
+    const core = document.createElementNS(ns, "circle");
+    core.setAttribute("cx", "8"); core.setAttribute("cy", "8"); core.setAttribute("r", "3");
+    core.setAttribute("fill", filled ? "currentColor" : "none");
+    core.setAttribute("stroke", "currentColor"); core.setAttribute("stroke-width", "1.5");
+    const rays = document.createElementNS(ns, "path");
+    rays.setAttribute("d", "M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1"
+      + "M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1");
+    rays.setAttribute("stroke", "currentColor"); rays.setAttribute("stroke-width", "1.5");
+    rays.setAttribute("stroke-linecap", "round");
+    svg.append(core, rays);
+    return svg;
+  }
+
+  // opts.pin: der Knopf „Heute" (holen oder wieder rausnehmen), opts.unpin:
+  // „Raus" in „Heute" selbst, opts.del: „Löschen" - ohne Angabe da.
+  // opts.context: was in „Heute" vor bzw. hinter dem Text steht.
+  function todoItem(todo, opts) {
+    opts = opts || {};
     const li = el("li", "todo" + (todo.doneAt ? " done" : ""));
     const box = el("input");
     box.type = "checkbox";
@@ -134,7 +159,11 @@
       // stuende sonst ein Haken da, den es nicht gibt.
       if (!(await run(wanted ? "POST" : "DELETE", "todos/" + todo.id + "/done"))) box.checked = !wanted;
     });
-    const title = el("span", "title", todo.title);
+    const title = el("span", "title");
+    // „Hausarbeit ›" vor einer einzeln geholten Unteraufgabe.
+    if (opts.parentTitle) title.append(el("span", "crumb", opts.parentTitle + " ›"));
+    title.append(todo.title);
+    if (opts.areaName) title.append(el("span", "where", opts.areaName));
     const link = linkTo(todo.link);
     if (link) title.append(link);
     if (todo.dueAt) {
@@ -154,11 +183,35 @@
     // unter den Titel, statt ihn in eine schmale Spalte zu quetschen.
     const actions = el("span", "actions");
     li.append(actions);
-    const x = el("button", "x del", "Löschen");
-    x.type = "button";
-    x.title = "Wirklich löschen, nicht nur ausblenden";
-    x.addEventListener("click", () => run("DELETE", "todos/" + todo.id));
-    actions.append(x);
+    // Erledigtes holt man nicht mehr nach „Heute" - steht es schon dort, laesst
+    // es sich trotzdem wieder rausnehmen.
+    if (opts.pin && (!todo.doneAt || todo.today)) {
+      // Eine Sonne statt des Worts: mit „Heute" neben „Löschen" rutschten die
+      // Knoepfe jeder Zeile unter den Text, und die Kacheln wurden doppelt so hoch.
+      const pin = el("button", "x pin" + (todo.today ? " on" : ""));
+      pin.append(sun(todo.today));
+      pin.type = "button";
+      pin.title = todo.today ? "Aus Heute nehmen" : "Nach Heute holen";
+      pin.setAttribute("aria-label", pin.title);
+      pin.setAttribute("aria-pressed", todo.today ? "true" : "false");
+      pin.addEventListener("click", () =>
+        run(todo.today ? "DELETE" : "POST", "todos/" + todo.id + "/today"));
+      actions.append(pin);
+    }
+    if (opts.unpin) {
+      const out = el("button", "x", "Raus");
+      out.type = "button";
+      out.title = "Aus Heute nehmen - im Bereich bleibt sie";
+      out.addEventListener("click", () => run("DELETE", "todos/" + todo.id + "/today"));
+      actions.append(out);
+    }
+    if (opts.del !== false) {
+      const x = el("button", "x del", "Löschen");
+      x.type = "button";
+      x.title = "Wirklich löschen, nicht nur ausblenden";
+      x.addEventListener("click", () => run("DELETE", "todos/" + todo.id));
+      actions.append(x);
+    }
     return li;
   }
 
@@ -259,11 +312,12 @@
 
     const list = el("ul", "todos");
     for (const todo of area.todos) {
-      list.append(todoItem(area, todo, false));
-      // Unteraufgaben, darunter bei offenen Aufgaben die leere Zeile.
+      list.append(todoItem(todo, { pin: true }));
+      // Unteraufgaben, darunter bei offenen Aufgaben die leere Zeile. Steht die
+      // Aufgabe in „Heute", kommen ihre Unteraufgaben ohnehin mit.
       if (todo.children.length || !todo.doneAt) {
         const sub = el("ul", "todos");
-        for (const child of todo.children) sub.append(todoItem(area, child, true));
+        for (const child of todo.children) sub.append(todoItem(child, { pin: !todo.today }));
         if (!todo.doneAt) sub.append(ghostItem(area, todo));
         list.append(sub);
       }
@@ -274,7 +328,98 @@
     return tile;
   }
 
+  // „Heute": eine Liste statt Kacheln. Offene oben in Felix' Reihenfolge, zum
+  // Ziehen am Griff; darunter das heute Erledigte. Unten das Feld fuer
+  // Aufgaben, die keiner Liste gehoeren.
+  function todayPanel(today) {
+    const tile = el("section", "area");
+    const h2 = el("h2");
+    h2.append(el("span", null, new Date().toLocaleDateString("de-DE",
+      { weekday: "long", day: "2-digit", month: "2-digit" })),
+      el("span", "count", today.openCount + " offen"));
+    tile.append(h2);
+
+    const list = el("ul", "todos ranked");
+    for (const item of today.items) {
+      const open = !item.todo.doneAt;
+      const entry = el("li", "item" + (open ? " open" : ""));
+      entry.dataset.id = item.todo.id;
+      const inner = el("ul", "todos");
+      const adHoc = !item.areaId;
+      const row = todoItem(item.todo, {
+        unpin: !adHoc, del: adHoc, areaName: item.areaName, parentTitle: item.parentTitle });
+      // Der Griff: nur an offenen - Erledigtes steht ohnehin unten.
+      const grip = el("span", "grip", open ? "⠿" : "");
+      if (open) { grip.title = "Ziehen zum Ordnen"; grip.setAttribute("aria-label", "Ziehen zum Ordnen"); }
+      row.prepend(grip);
+      inner.append(row);
+      if (item.todo.children.length) {
+        const sub = el("ul", "todos");
+        for (const child of item.todo.children) sub.append(todoItem(child, { del: false }));
+        inner.append(sub);
+      }
+      entry.append(inner);
+      list.append(entry);
+    }
+    sortable(list);
+    tile.append(list);
+    tile.append(addForm("Neue Aufgabe", (text) => run("POST", "todos", { title: text, today: true })));
+    todayEl.replaceChildren(tile);
+  }
+
+  // Ziehen am Griff, mit Maus und Finger (Pointer Events statt HTML-Drag-and-
+  // Drop - das kennt auf dem Handy keinen Finger). Die Zeile wandert sofort;
+  // losgelassen geht die neue Reihenfolge an den Dienst.
+  function sortable(list) {
+    const openRows = () => [...list.querySelectorAll(":scope > li.item.open")];
+    list.addEventListener("pointerdown", (ev) => {
+      const grip = ev.target.closest(".grip");
+      if (!grip || !grip.textContent) return;
+      const row = grip.closest("li.item");
+      const before = openRows().map((r) => r.dataset.id).join();
+      ev.preventDefault();
+      row.classList.add("dragging");
+      const move = (e) => {
+        const rows = openRows().filter((r) => r !== row);
+        const next = rows.find((r) => {
+          const box = r.getBoundingClientRect();
+          return e.clientY < box.top + box.height / 2;
+        });
+        if (next) list.insertBefore(row, next);
+        else if (rows.length) rows[rows.length - 1].after(row);
+      };
+      const end = async () => {
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", end);
+        document.removeEventListener("pointercancel", end);
+        row.classList.remove("dragging");
+        const ids = openRows().map((r) => r.dataset.id);
+        if (ids.join() === before) return;
+        // Nimmt der Dienst sie nicht an, stuende sonst eine Reihenfolge da, die es nicht gibt.
+        if (!(await run("PUT", "today", { ids }))) load();
+      };
+      // Am Dokument, nicht am Griff: die Zeile wandert beim Ziehen im DOM, und
+      // ein umgehaengtes Element verliert seinen Pointer-Capture - danach kaeme
+      // am Griff nichts mehr an, auch nicht das Loslassen.
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", end);
+      document.addEventListener("pointercancel", end);
+    });
+  }
+
+  // Welcher Reiter: „#heute" in der Adresse, damit ein Lesezeichen direkt dorthin fuehrt.
+  function showView() {
+    const today = location.hash === "#heute";
+    boardEl.hidden = today;
+    todayEl.hidden = !today;
+    document.getElementById("tab-board").classList.toggle("on", !today);
+    document.getElementById("tab-today").classList.toggle("on", today);
+    document.title = today ? "Heute" : "To-Do";
+  }
+  window.addEventListener("hashchange", showView);
+
   function render(board) {
+    todayPanel(board.today);
     boardEl.replaceChildren();
     for (const area of board.areas) boardEl.append(areaTile(area));
     const fresh = el("section", "area new");
@@ -292,5 +437,6 @@
     }
   }
 
+  showView();
   load();
 })();

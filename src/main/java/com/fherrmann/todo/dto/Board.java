@@ -11,11 +11,14 @@ import java.util.List;
  * Weboberflaeche zeichnet daraus neu, die App ersetzt ihren Stand. Beide
  * muessen nichts zusammensetzen.
  *
+ * @param today           „Heute": was Felix sich fuer den Tag geholt hat, in
+ *                        seiner Reihenfolge, dazu die Aufgaben ohne Bereich
  * @param hiddenDoneCount erledigte Aufgaben, die aelter als die Sichtfrist
  *                        sind und deshalb nicht mitkommen - damit die
  *                        Oberflaeche „12 ältere erledigte" anbieten kann
  */
-public record Board(List<AreaView> areas, boolean includesHidden, int hiddenDoneCount, Instant now) {
+public record Board(List<AreaView> areas, TodayView today, boolean includesHidden, int hiddenDoneCount,
+                    Instant now) {
 
     public record AreaView(String id, String name, int position, int openCount,
                            int hiddenDoneCount, List<TodoView> todos) {
@@ -26,12 +29,37 @@ public record Board(List<AreaView> areas, boolean includesHidden, int hiddenDone
      *                     Steht immer im JSON, auch als {@code null}.
      * @param visibleUntil bei erledigten: bis wann sie noch zu sehen ist.
      *                     Damit kann die Oberflaeche „verschwindet morgen" sagen.
+     * @param today        ob die Aufgabe selbst in „Heute" steht. Eine
+     *                     Unteraufgabe, deren Aufgabe dort steht, kommt mit,
+     *                     ohne selbst geholt zu sein - dann {@code false}.
      */
     public record TodoView(String id, String title, String link, Instant createdAt, Instant doneAt,
-                           Instant visibleUntil, LocalDate dueAt, List<ReminderView> reminders,
+                           Instant visibleUntil, LocalDate dueAt, boolean today, List<ReminderView> reminders,
                            List<TodoView> children) {
     }
 
     public record ReminderView(String id, Instant at, Instant sentAt) {
+    }
+
+    /**
+     * „Heute": offene in Felix' Reihenfolge, darunter was heute erledigt
+     * wurde (zuletzt erledigte oben). Erledigtes von gestern ist hier weg,
+     * auch wenn es in seinem Bereich noch durchgestrichen steht.
+     *
+     * @param openCount offene Eintraege samt offener Unteraufgaben darunter
+     */
+    public record TodayView(int openCount, List<TodayItem> items) {
+    }
+
+    /**
+     * Ein Eintrag in „Heute" mit dem, was die Oberflaeche dazuschreibt.
+     *
+     * @param areaId      der Bereich, oder {@code null} bei einer Aufgabe ohne
+     * @param parentTitle bei einer einzeln geholten Unteraufgabe der Text der
+     *                    Aufgabe darueber („Hausarbeit ›"), sonst {@code null}
+     * @param todo        die Aufgabe; bei einer Hauptaufgabe mit ihren
+     *                    Unteraufgaben (Erledigtes nur von heute)
+     */
+    public record TodayItem(String areaId, String areaName, String parentId, String parentTitle, TodoView todo) {
     }
 }

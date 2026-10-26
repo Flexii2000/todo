@@ -7,6 +7,9 @@ import java.util.List;
 /**
  * Eine Aufgabe.
  *
+ * @param areaId   der Bereich, oder {@code null} bei einer Aufgabe, die in
+ *                 „Heute" angelegt wurde und keiner Liste gehoert. Die steht
+ *                 nur dort, bis sie erledigt ist.
  * @param parentId gesetzt bei einer Unteraufgabe - genau eine Ebene tief.
  *                 Eine Unteraufgabe einer Unteraufgabe gibt es nicht; wer das
  *                 braucht, hat eher einen neuen Bereich.
@@ -41,6 +44,11 @@ public record Todo(
 
     public boolean isDone() {
         return doneAt != null;
+    }
+
+    /** Ohne Bereich: in „Heute" angelegt, und nur dort zu sehen. */
+    public boolean isAdHoc() {
+        return areaId == null;
     }
 
     public Todo withDoneAt(Instant doneAt) {

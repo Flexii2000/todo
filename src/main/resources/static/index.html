@@ -12,10 +12,14 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>To-Do</h1>
+    <nav class="tabs">
+      <a href="#" class="tab" id="tab-board">To-Do</a>
+      <a href="#heute" class="tab" id="tab-today">Heute</a>
+    </nav>
   </header>
   <p class="banner" id="banner" hidden></p>
   <div class="board" id="board"></div>
+  <div class="today" id="today" hidden></div>
   <p class="archive" id="archive" hidden></p>
 </div>
 <script src="app.js"></script>

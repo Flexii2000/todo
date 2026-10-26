@@ -39,11 +39,13 @@ class TodoRepositoryTest {
         TodoRepository repository = new TodoRepository(dir.resolve("todo.json").toString(), MAPPER, CLOCK);
         TodoData data = repository.load();
         String area = data.areas().get(0).id();
-        TodoData mitAufgabe = new TodoData(data.areas(), List.of(
+        TodoData mitAufgabe = data.withTodos(List.of(
                 new Todo("t1", area, null, "Rasen", null, Instant.now(CLOCK), null, null, List.of()),
                 new Todo("t2", area, "t1", "Kanten", "https://fherrmann.com/feature-requests/7",
                         Instant.now(CLOCK), Instant.now(CLOCK), null,
-                        List.of(new com.fherrmann.todo.model.Reminder("r1", Instant.now(CLOCK), null)))));
+                        List.of(new com.fherrmann.todo.model.Reminder("r1", Instant.now(CLOCK), null))),
+                new Todo("t3", null, null, "Ohne Bereich", null, Instant.now(CLOCK), null, null, List.of())))
+                .withToday(List.of("t3", "t1"));
         repository.save(mitAufgabe);
         assertEquals(mitAufgabe, repository.load());
     }
