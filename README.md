@@ -19,8 +19,8 @@ Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
 - Offene Aufgaben oben (älteste zuerst), erledigte darunter (zuletzt
   erledigte zuerst).
 - **Fälligkeit** je Aufgabe — eine Anzeige, überfällig heißt rot, mehr nicht.
-- **Heute** (seit 2026-10-26): einzelne Aufgaben aus den Bereichen holen (im
-  Browser die Sonne in der Zeile, in Fokus Wischen nach rechts oder das Menü)
+- **Heute** (seit 2026-10-26): einzelne Aufgaben aus den Bereichen holen (die
+  Sonne in der Zeile, im Browser wie in Fokus; dort auch im Menü)
   und dort in eine eigene Reihenfolge ziehen — zuerst oben. Dazu Aufgaben,
   die **keiner Liste** gehören: in „Heute" angelegt, nur dort zu sehen.
   Regeln, alle von Felix entschieden:
