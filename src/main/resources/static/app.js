@@ -219,7 +219,8 @@
   // Feld, das man einfach befuellt. Vorher war das ein Knopf "+ Unteraufgabe"
   // in der Zeile - den fand niemand. Kein Platzhaltertext: der Kreis allein
   // sagt genug, der Text war Felix zu viel (2026-09-22); die Beschriftung
-  // fuer Screenreader bleibt.
+  // fuer Screenreader bleibt. Seit 2026-10-27 nur, wenn die Maus ueber der
+  // Aufgabe steht - siehe style.css.
   function ghostItem(area, todo) {
     const li = el("li", "todo ghost");
     const form = el("form", "ghost");
@@ -312,15 +313,22 @@
 
     const list = el("ul", "todos");
     for (const todo of area.todos) {
-      list.append(todoItem(todo, { pin: true }));
+      // Aufgabe und Unteraufgaben als eine Gruppe: ueber ihr klappt die leere
+      // Zeile auf (style.css), und sie bleibt offen, solange die Maus von der
+      // Aufgabe zu ihr hinunterfaehrt.
+      const group = el("li", "group");
+      const inner = el("ul", "todos");
+      inner.append(todoItem(todo, { pin: true }));
       // Unteraufgaben, darunter bei offenen Aufgaben die leere Zeile. Steht die
       // Aufgabe in „Heute", kommen ihre Unteraufgaben ohnehin mit.
       if (todo.children.length || !todo.doneAt) {
         const sub = el("ul", "todos");
         for (const child of todo.children) sub.append(todoItem(child, { pin: !todo.today }));
         if (!todo.doneAt) sub.append(ghostItem(area, todo));
-        list.append(sub);
+        inner.append(sub);
       }
+      group.append(inner);
+      list.append(group);
     }
     tile.append(list);
     tile.append(addForm("Neue Aufgabe", (text) =>

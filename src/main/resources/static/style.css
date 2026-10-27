@@ -42,6 +42,8 @@ h1 { font-size:1.35rem; margin:0; letter-spacing:-.01em; }
 
 ul.todos { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:.15rem; }
 ul.todos ul.todos { margin-left:1.6rem; margin-top:.15rem; }
+/* Aufgabe samt Unteraufgaben in einem Bereich: die Gruppe selbst rueckt nicht ein. */
+li.group > ul.todos { margin:0; }
 li.todo { display:flex; align-items:flex-start; gap:.55rem; padding:.3rem 0; min-width:0; flex-wrap:wrap; }
 li.todo .actions { margin-left:auto; display:flex; gap:.2rem; align-items:center; }
 li.todo input[type=checkbox] { width:1.15rem; height:1.15rem; margin:.2rem 0 0; flex:none;
@@ -112,3 +114,12 @@ li.todo.ghost input { flex:1; min-width:0; border:0; background:none; font:inher
   font-size:.9375rem; color:var(--ink); padding:.1rem 0; }
 li.todo.ghost input::placeholder { color:var(--muted); opacity:.75; }
 li.todo.ghost input:focus { outline:none; }
+/* Nur unter der Aufgabe, ueber der die Maus steht oder in der getippt wird:
+   unter jeder Aufgabe ein Kreis machte die Liste doppelt so lang (Felix,
+   2026-10-27). Steht nur die leere Zeile darunter, faellt die ganze Unterliste
+   weg, sonst bliebe ihr Abstand. Ohne Maus (Handy) bleibt alles da - dort
+   faehrt nichts darueber. */
+@media (hover:hover) {
+  li.group:not(:hover, :focus-within) li.ghost,
+  li.group:not(:hover, :focus-within) ul.todos:has(> li.ghost:only-child) { display:none; }
+}
