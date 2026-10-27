@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -148,17 +149,36 @@ class TodoTodayTest {
     }
 
     @Test
-    void offeneObenHeuteErledigteDarunter() {
+    void abgehaktesBleibtAnSeinemPlatz() {
         String a = create("privat", "A");
         String b = create("privat", "B");
         String c = create("privat", "C");
         Arrays.asList(a, b, c).forEach(service::addToToday);
-        Board board = service.done(a);
-        assertEquals(List.of("B", "C", "A"), titles(board));
-        assertEquals(2, board.today().openCount());
-        // Wieder geoeffnet: zurueck an ihren Platz.
-        board = service.reopen(a);
+        Board board = service.done(b);
         assertEquals(List.of("A", "B", "C"), titles(board));
+        assertNotNull(board.today().items().get(1).todo().doneAt());
+        assertEquals(2, board.today().openCount());
+        board = service.reopen(b);
+        assertEquals(List.of("A", "B", "C"), titles(board));
+
+        // Geordnet wird mit dem Erledigten - es zieht mit.
+        service.done(a);
+        board = service.orderToday(new TodayOrder(List.of(c, a, b)));
+        assertEquals(List.of("C", "A", "B"), titles(board));
+    }
+
+    @Test
+    void abgehakteUnteraufgabeBleibtAnIhremPlatz() {
+        String arbeit = create("uni", "Hausarbeit");
+        String gliederung = createSub("uni", arbeit, "Gliederung");
+        createSub("uni", arbeit, "Literatur");
+        service.addToToday(arbeit);
+        Board board = service.done(gliederung);
+        assertEquals(List.of("Gliederung", "Literatur"),
+                board.today().items().get(0).todo().children().stream().map(Board.TodoView::title).toList());
+        assertEquals(List.of("Literatur", "Gliederung"),
+                board.areas().get(1).todos().get(0).children().stream().map(Board.TodoView::title).toList(),
+                "im Bereich rutscht sie weiter nach unten");
     }
 
     @Test
@@ -169,14 +189,14 @@ class TodoTodayTest {
         String muell = stored.get().today().get(1);
         service.done(a);
         Board board = serviceAt(NOW.plus(Duration.ofMinutes(5))).done(muell);
-        assertEquals(List.of("Müll", "A"), titles(board), "heute erledigt, zuletzt erledigte oben");
+        assertEquals(List.of("A", "Müll"), titles(board), "heute erledigt, an ihrem Platz");
         assertEquals(0, board.hiddenDoneCount());
 
         Board tomorrow = serviceAt(AFTER_MIDNIGHT).board(false);
         assertTrue(tomorrow.today().items().isEmpty());
         assertEquals(1, tomorrow.areas().get(0).todos().size(), "im Bereich steht sie noch drei Tage");
         assertEquals(1, tomorrow.hiddenDoneCount(), "die ohne Bereich ist nirgends mehr zu sehen");
-        assertEquals(List.of("Müll", "A"), titles(serviceAt(AFTER_MIDNIGHT).board(true)));
+        assertEquals(List.of("A", "Müll"), titles(serviceAt(AFTER_MIDNIGHT).board(true)));
     }
 
     @Test

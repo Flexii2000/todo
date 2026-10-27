@@ -26,8 +26,9 @@ Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
   Regeln, alle von Felix entschieden:
   - **Kein Tagesreset.** Was geholt ist, bleibt, bis es erledigt oder
     rausgenommen ist.
-  - **Erledigtes bis Mitternacht.** Heute Abgehaktes steht durchgestrichen
-    unten (zuletzt erledigte oben), ab dem nächsten Tag ist es aus „Heute"
+  - **Erledigtes bis Mitternacht, an seinem Platz.** Heute Abgehaktes steht
+    durchgestrichen dort, wo es stand (seit 2026-10-27; vorher rutschte es nach
+    unten), und zieht beim Ordnen mit. Ab dem nächsten Tag ist es aus „Heute"
     weg — im Bereich steht es weiter drei Tage. Eine Aufgabe ohne Bereich ist
     danach nirgends mehr zu sehen, zählt aber zu den „älteren erledigten".
   - **Unteraufgaben:** eine geholte Hauptaufgabe bringt ihre Unteraufgaben
@@ -101,7 +102,9 @@ TodayItem areaId | null, areaName | null, parentId | null, parentTitle | null, t
 
 `TodoView.today` heißt: selbst geholt. Eine Unteraufgabe, die mit ihrer
 Aufgabe in „Heute" steht, hat `false`. `today.items` kommt fertig sortiert:
-offene in Felix' Reihenfolge, dann heute erledigte. Aufgaben ohne Bereich
+alles in Felix' Reihenfolge, heute Erledigtes an seinem Platz; die
+Unteraufgaben einer geholten Aufgabe in der Reihenfolge des Anlegens, auch
+abgehakte (im Bereich rutschen sie weiter nach unten). Aufgaben ohne Bereich
 stehen nur dort, nie in `areas`.
 
 Fehler kommen als Klartext (`Eine Aufgabe braucht einen Text.`).

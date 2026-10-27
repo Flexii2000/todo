@@ -328,8 +328,8 @@
     return tile;
   }
 
-  // „Heute": eine Liste statt Kacheln. Offene oben in Felix' Reihenfolge, zum
-  // Ziehen am Griff; darunter das heute Erledigte. Unten das Feld fuer
+  // „Heute": eine Liste statt Kacheln, in Felix' Reihenfolge, zum Ziehen am
+  // Griff. Heute Erledigtes bleibt an seinem Platz. Unten das Feld fuer
   // Aufgaben, die keiner Liste gehoeren.
   function todayPanel(today) {
     const tile = el("section", "area");
@@ -341,16 +341,17 @@
 
     const list = el("ul", "todos ranked");
     for (const item of today.items) {
-      const open = !item.todo.doneAt;
-      const entry = el("li", "item" + (open ? " open" : ""));
+      const entry = el("li", "item");
       entry.dataset.id = item.todo.id;
       const inner = el("ul", "todos");
       const adHoc = !item.areaId;
       const row = todoItem(item.todo, {
         unpin: !adHoc, del: adHoc, areaName: item.areaName, parentTitle: item.parentTitle });
-      // Der Griff: nur an offenen - Erledigtes steht ohnehin unten.
-      const grip = el("span", "grip", open ? "⠿" : "");
-      if (open) { grip.title = "Ziehen zum Ordnen"; grip.setAttribute("aria-label", "Ziehen zum Ordnen"); }
+      // Der Griff auch an Erledigtem: es steht zwischen den offenen, und eine
+      // Reihenfolge ohne es schoebe es beim Dienst ans Ende.
+      const grip = el("span", "grip", "⠿");
+      grip.title = "Ziehen zum Ordnen";
+      grip.setAttribute("aria-label", "Ziehen zum Ordnen");
       row.prepend(grip);
       inner.append(row);
       if (item.todo.children.length) {
@@ -371,29 +372,29 @@
   // Drop - das kennt auf dem Handy keinen Finger). Die Zeile wandert sofort;
   // losgelassen geht die neue Reihenfolge an den Dienst.
   function sortable(list) {
-    const openRows = () => [...list.querySelectorAll(":scope > li.item.open")];
+    const rows = () => [...list.querySelectorAll(":scope > li.item")];
     list.addEventListener("pointerdown", (ev) => {
       const grip = ev.target.closest(".grip");
-      if (!grip || !grip.textContent) return;
+      if (!grip) return;
       const row = grip.closest("li.item");
-      const before = openRows().map((r) => r.dataset.id).join();
+      const before = rows().map((r) => r.dataset.id).join();
       ev.preventDefault();
       row.classList.add("dragging");
       const move = (e) => {
-        const rows = openRows().filter((r) => r !== row);
-        const next = rows.find((r) => {
+        const others = rows().filter((r) => r !== row);
+        const next = others.find((r) => {
           const box = r.getBoundingClientRect();
           return e.clientY < box.top + box.height / 2;
         });
         if (next) list.insertBefore(row, next);
-        else if (rows.length) rows[rows.length - 1].after(row);
+        else if (others.length) others[others.length - 1].after(row);
       };
       const end = async () => {
         document.removeEventListener("pointermove", move);
         document.removeEventListener("pointerup", end);
         document.removeEventListener("pointercancel", end);
         row.classList.remove("dragging");
-        const ids = openRows().map((r) => r.dataset.id);
+        const ids = rows().map((r) => r.dataset.id);
         if (ids.join() === before) return;
         // Nimmt der Dienst sie nicht an, stuende sonst eine Reihenfolge da, die es nicht gibt.
         if (!(await run("PUT", "today", { ids }))) load();

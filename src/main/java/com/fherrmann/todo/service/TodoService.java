@@ -127,11 +127,13 @@ public class TodoService {
     }
 
     /**
-     * „Heute": die geholten Aufgaben in Felix' Reihenfolge. Offene oben, darunter
-     * was heute erledigt wurde - Erledigtes von gestern ist hier weg, auch wenn es
-     * in seinem Bereich noch drei Tage durchgestrichen steht. Eine geholte
-     * Hauptaufgabe bringt ihre Unteraufgaben mit; eine einzeln geholte
-     * Unteraufgabe steht fuer sich, mit dem Text der Aufgabe darueber.
+     * „Heute": die geholten Aufgaben in Felix' Reihenfolge. Was heute erledigt
+     * wurde, bleibt an seinem Platz stehen, statt nach unten zu rutschen -
+     * Erledigtes von gestern ist hier weg, auch wenn es in seinem Bereich noch
+     * drei Tage durchgestrichen steht. Eine geholte Hauptaufgabe bringt ihre
+     * Unteraufgaben mit (auch die in ihrer Reihenfolge, abgehakt oder nicht);
+     * eine einzeln geholte Unteraufgabe steht fuer sich, mit dem Text der
+     * Aufgabe darueber.
      */
     private Board.TodayView today(TodoData data, Instant now, boolean includeHidden, Set<String> inToday,
                                   Set<String> shown) {
@@ -152,8 +154,7 @@ public class TodoService {
                 order.add(todo.id());
             }
         }
-        List<Board.TodayItem> open = new ArrayList<>();
-        List<Board.TodayItem> done = new ArrayList<>();
+        List<Board.TodayItem> items = new ArrayList<>();
         int openCount = 0;
         for (String id : order) {
             Todo todo = byId.get(id);
@@ -171,7 +172,7 @@ public class TodoService {
             }
             List<Board.TodoView> children = new ArrayList<>();
             if (parent == null) {
-                for (Todo child : sortedTodos(data, todo.areaId(), todo.id())) {
+                for (Todo child : todosOf(data, todo.areaId(), todo.id())) {
                     if (!includeHidden && !isToday(child, day)) {
                         continue;
                     }
@@ -183,19 +184,14 @@ public class TodoService {
                 }
             }
             shown.add(todo.id());
-            Board.TodayItem item = new Board.TodayItem(todo.areaId(), area == null ? null : area.name(),
-                    parent == null ? null : parent.id(), parent == null ? null : parent.title(),
-                    view(todo, children, inToday));
-            if (todo.isDone()) {
-                done.add(item);
-            } else {
+            if (!todo.isDone()) {
                 openCount++;
-                open.add(item);
             }
+            items.add(new Board.TodayItem(todo.areaId(), area == null ? null : area.name(),
+                    parent == null ? null : parent.id(), parent == null ? null : parent.title(),
+                    view(todo, children, inToday)));
         }
-        done.sort(Comparator.comparing((Board.TodayItem i) -> i.todo().doneAt()).reversed());
-        open.addAll(done);
-        return new Board.TodayView(openCount, open);
+        return new Board.TodayView(openCount, items);
     }
 
     /** Offen, oder heute erledigt - so lange steht etwas in „Heute". */
@@ -216,13 +212,7 @@ public class TodoService {
      * Bereich {@code null}: die Aufgaben ohne Bereich.
      */
     private static List<Todo> sortedTodos(TodoData data, String areaId, String parentId) {
-        List<Todo> todos = new ArrayList<>();
-        for (Todo todo : data.todos()) {
-            if (Objects.equals(todo.areaId(), areaId)
-                    && (parentId == null ? todo.parentId() == null : parentId.equals(todo.parentId()))) {
-                todos.add(todo);
-            }
-        }
+        List<Todo> todos = todosOf(data, areaId, parentId);
         todos.sort((a, b) -> {
             if (a.isDone() != b.isDone()) {
                 return a.isDone() ? 1 : -1;
@@ -231,6 +221,22 @@ public class TodoService {
                     ? b.doneAt().compareTo(a.doneAt())
                     : a.createdAt().compareTo(b.createdAt());
         });
+        return todos;
+    }
+
+    /**
+     * In der Reihenfolge des Anlegens, abgehakt oder nicht - so stehen die
+     * Unteraufgaben in „Heute", wo ein Haken nichts verschieben soll.
+     */
+    private static List<Todo> todosOf(TodoData data, String areaId, String parentId) {
+        List<Todo> todos = new ArrayList<>();
+        for (Todo todo : data.todos()) {
+            if (Objects.equals(todo.areaId(), areaId)
+                    && (parentId == null ? todo.parentId() == null : parentId.equals(todo.parentId()))) {
+                todos.add(todo);
+            }
+        }
+        todos.sort(Comparator.comparing(Todo::createdAt));
         return todos;
     }
 
