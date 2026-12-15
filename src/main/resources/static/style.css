@@ -3,12 +3,19 @@
 :root { color-scheme: light;
   --plane:#f9f9f7; --surface:#fcfcfb; --ink:#0b0b0b; --ink-2:#52514e;
   --muted:#898781; --grid:#e1e0d9; --ring:rgba(11,11,11,.10);
-  --accent:#e5701a; --danger:#c0392b; }
+  --accent:#e5701a; --danger:#c0392b;
+  /* Timeline in „Heute": Termine grau, Aufgaben im Ton des Akzents, jetzt rot. */
+  --event:#ebeae4; --event-ink:#52514e; --now:#e0322a;
+  --accent-soft:rgba(229,112,26,.17); --accent-faint:rgba(229,112,26,.07);
+  --shadow:rgba(11,11,11,.16); }
 @media (prefers-color-scheme: dark) { :root {
   color-scheme: dark;
   --plane:#0d0d0d; --surface:#1a1a19; --ink:#fff; --ink-2:#c3c2b7;
   --muted:#898781; --grid:#2c2c2a; --ring:rgba(255,255,255,.10);
-  --accent:#ff9f3c; --danger:#e06c5c; } }
+  --accent:#ff9f3c; --danger:#e06c5c;
+  --event:#272725; --event-ink:#c3c2b7; --now:#ff5a4f;
+  --accent-soft:rgba(255,159,60,.22); --accent-faint:rgba(255,159,60,.08);
+  --shadow:rgba(0,0,0,.55); } }
 * { box-sizing:border-box; }
 /* Sonst gewinnt display:grid des Bretts gegen das hidden der Reiter. */
 [hidden] { display:none !important; }
@@ -123,3 +130,103 @@ li.todo.ghost input:focus { outline:none; }
   li.group:not(:hover, :focus-within) li.ghost,
   li.group:not(:hover, :focus-within) ul.todos:has(> li.ghost:only-child) { display:none; }
 }
+
+/* --- „Heute" als Timeline (seit 2026-12-15, wie in Fokus) ------------------ */
+/* Der Umschalter Liste/Timeline rechts in der Kopfzeile von „Heute". */
+/* Auf dem Handy bricht die Kopfzeile lieber zwischen den Teilen als mitten im Datum. */
+.today .area h2 { flex-wrap:wrap; row-gap:.4rem; }
+.today .area h2 > span:not(.seg) { white-space:nowrap; }
+.area h2 .seg { margin-left:auto; display:inline-flex; padding:2px; border-radius:.45rem;
+  background:var(--grid); text-transform:none; letter-spacing:0; }
+.seg button { border:0; background:none; font:inherit; font-size:.75rem; font-weight:600;
+  color:var(--ink-2); padding:.12rem .6rem; border-radius:.35rem; cursor:pointer; }
+.seg button.on { background:var(--surface); color:var(--ink); box-shadow:0 1px 2px var(--shadow); }
+
+.tl { display:flex; flex-direction:column; gap:.6rem; }
+.tl-head { display:flex; flex-direction:column; gap:.35rem; }
+.tl-allday { display:flex; flex-wrap:wrap; gap:.35rem; }
+.tl-cap { font-size:.75rem; font-weight:600; color:var(--event-ink); background:var(--event);
+  border-radius:999px; padding:.15rem .7rem; max-width:100%; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; }
+.tl-note { margin:0; font-size:.75rem; color:var(--muted); }
+
+/* Eigener Scrollbereich bis an den Rand der Kachel; der Tag ist 18 Stunden hoch. */
+.tl-scroll { position:relative; overflow-y:auto; height:clamp(18rem, 62vh, 46rem);
+  margin:0 -1.1rem; padding:0 1.1rem 0 .4rem; border-top:1px solid var(--ring);
+  border-bottom:1px solid var(--ring); }
+@supports (height:1svh) { .tl-scroll { height:clamp(18rem, 62svh, 46rem); } }
+.tl-body { display:flex; padding:12px 0; }
+.tl-hours { position:relative; flex:none; width:2.9rem; }
+.tl-hour { position:absolute; right:.45rem; transform:translateY(-50%); font-size:.6875rem;
+  line-height:1; color:var(--muted); font-variant-numeric:tabular-nums; }
+.tl-lane { position:relative; flex:1; min-width:0; border-radius:.4rem; }
+.tl-lane.drop { background:var(--accent-faint); }
+.tl-line { position:absolute; left:0; right:0; height:0; border-top:1px solid var(--grid); }
+.tl-line.half { border-top-style:dashed; opacity:.6; }
+
+.tl-block { position:absolute; display:flex; flex-direction:column; overflow:hidden;
+  padding:2px 6px; border-radius:.4rem; font-size:.75rem; line-height:1.25; }
+.tl-block .t { font-weight:600; overflow:hidden; overflow-wrap:anywhere; display:-webkit-box;
+  -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.tl-block .when { font-size:.6875rem; color:var(--muted); font-variant-numeric:tabular-nums;
+  white-space:nowrap; }
+.tl-block.short { flex-direction:row; align-items:baseline; gap:.4rem; padding-top:0; padding-bottom:0; }
+.tl-block.short .t, .tl-block.mid .t { -webkit-line-clamp:1; }
+/* In einer Zeile weicht zuerst die Uhrzeit, dann der Titel. */
+.tl-block.short .t { flex:0 1 auto; min-width:3em; }
+.tl-block.short .when { flex:0 100 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+/* Termine sind fest: nichts anfassen, ein Ablegen darueber gilt der Timeline. */
+.tl-event { z-index:1; background:var(--event); color:var(--event-ink); pointer-events:none; }
+.tl-todo { z-index:2; background:var(--accent-soft); color:var(--ink); border-left:3px solid var(--accent);
+  padding-left:5px; cursor:grab; user-select:none; -webkit-user-select:none;
+  -webkit-touch-callout:none; touch-action:manipulation; }
+.tl-todo:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.tl-todo.done { background:var(--accent-faint); border-left-color:var(--grid); }
+.tl-todo.done .t { text-decoration:line-through; color:var(--muted); font-weight:500; }
+.tl-todo.lifted { z-index:5; cursor:grabbing; box-shadow:0 4px 14px var(--shadow), 0 0 0 1.5px var(--accent); }
+/* Der Griff unten: ziehen aendert die Laenge. Dort scrollt der Finger nicht. */
+.tl-grip { position:absolute; left:0; right:0; bottom:0; height:14px; display:flex;
+  align-items:flex-end; justify-content:center; padding-bottom:3px; cursor:ns-resize; touch-action:none; }
+.tl-grip::after { content:""; width:26px; height:4px; border-radius:2px; background:var(--accent);
+  opacity:.75; }
+.tl-preview { z-index:4; background:var(--accent-soft); color:var(--ink);
+  outline:1.5px dashed var(--accent); outline-offset:-1.5px; pointer-events:none; }
+.tl-now { position:absolute; left:-5px; right:0; height:0; z-index:6; pointer-events:none;
+  border-top:2px solid var(--now); }
+.tl-now::before { content:""; position:absolute; left:0; top:-6px; width:10px; height:10px;
+  border-radius:50%; background:var(--now); }
+
+/* Die Leiste: was noch keine Uhrzeit hat. */
+.tl-dock { display:flex; flex-direction:column; gap:.45rem; }
+.tl-dock-label { margin:0; font-size:.75rem; color:var(--muted); }
+.tl-chips { display:flex; flex-wrap:wrap; gap:.4rem; }
+.tl-chip, .tl-ghost { font:inherit; font-size:.875rem; border:0; border-radius:999px;
+  padding:.35rem .85rem; background:var(--accent-soft); color:var(--ink); max-width:100%;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tl-chip { cursor:grab; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+  touch-action:manipulation; }
+.tl-chip:hover { box-shadow:inset 0 0 0 1px var(--accent); }
+.tl-chip.lifted { opacity:.4; }
+.tl-ghost { position:fixed; left:0; top:0; z-index:50; max-width:16rem; pointer-events:none;
+  background:var(--surface); box-shadow:0 6px 18px var(--shadow), inset 0 0 0 1.5px var(--accent); }
+body.tl-dragging, body.tl-dragging * { cursor:grabbing !important; user-select:none;
+  -webkit-user-select:none; }
+
+/* Das kleine Menue an einem Block. */
+.tl-menu { position:fixed; z-index:60; display:flex; flex-direction:column; gap:.1rem;
+  min-width:14rem; max-width:calc(100vw - 16px); padding:.45rem; border-radius:.65rem;
+  background:var(--surface); border:1px solid var(--ring); box-shadow:0 10px 30px var(--shadow);
+  font-size:.875rem; }
+.tl-menu p { margin:0; padding:0 .5rem; }
+.tl-menu .tl-menu-title { font-weight:600; overflow-wrap:anywhere; }
+.tl-menu .tl-menu-time { color:var(--muted); font-size:.75rem; font-variant-numeric:tabular-nums;
+  margin-bottom:.25rem; }
+.tl-menu button.act { text-align:left; border:0; background:none; font:inherit; color:var(--ink);
+  padding:.45rem .5rem; border-radius:.4rem; cursor:pointer; }
+.tl-menu button.act:hover, .tl-menu button.act:focus-visible { background:var(--grid); outline:none; }
+.tl-menu button.danger { color:var(--danger); }
+.tl-menu .durs { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem; padding:.3rem .5rem; }
+.tl-menu .durs .lbl { color:var(--muted); font-size:.75rem; margin-right:.2rem; }
+.tl-menu .durs button { font:inherit; font-size:.75rem; padding:.15rem .55rem; border-radius:999px;
+  border:1px solid var(--ring); background:none; color:var(--ink-2); cursor:pointer; }
+.tl-menu .durs button.on { background:var(--accent); border-color:transparent; color:#fff; }

@@ -38,10 +38,10 @@ Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
     Aufgabe geholt, fällt die einzelne aus der Liste — sonst stünde sie doppelt.
   - Neu Geholtes kommt **ans Ende**. Rausnehmen lässt die Aufgabe in ihrem
     Bereich; eine ohne Bereich lässt sich nur abhaken oder löschen.
-- **Timeline in „Heute"** (seit 2026-12-15, Felix): in Fokus zieht man
-  Aufgaben aus „Heute" auf eine Uhrzeit (Raster 15 min, Start 30 min, Länge am
-  unteren Rand). Der Dienst speichert das als `slot` an der Aufgabe — so ist der
-  Plan auf allen Geräten gleich, und der Assistent sieht ihn. Regeln:
+- **Timeline in „Heute"** (seit 2026-12-15, Felix): in Fokus und im Browser
+  zieht man Aufgaben aus „Heute" auf eine Uhrzeit (Raster 15 min, Start 30 min,
+  Länge am unteren Rand). Der Dienst speichert das als `slot` an der Aufgabe — so
+  ist der Plan auf allen Geräten gleich, und der Assistent sieht ihn. Regeln:
   - Einplanen holt die Aufgabe nach „Heute", falls sie dort noch nicht steht.
     Aus „Heute" nehmen nimmt sie auch von der Timeline; von der Timeline nehmen
     lässt sie in „Heute".
@@ -56,6 +56,25 @@ Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
     alle 5 Minuten per CalDAV und schickt sie mit `PUT /api/calendar`. Der Dienst
     merkt sich den letzten Stand (`data/calendar.json`) und legt jedem Brett die
     Termine von heute und morgen bei (`calendar`, mit `syncedAt`).
+  - **Im Browser** (seit 2026-12-15 abends, wie in Fokus): oben in „Heute" der
+    Umschalter **Liste | Timeline**, gemerkt im Browser (`localStorage`
+    `todo.todayLayout`, ohne Speicher die Liste). Die Timeline zeigt 06–24 Uhr
+    (früher, wenn heute schon vorher etwas liegt), springt beim Öffnen zur roten
+    Linie der aktuellen Uhrzeit, Termine grau und fest, ganztägige oben als
+    Kapseln. Fehlen die Termine oder sind sie älter als eine Stunde, steht ein
+    Hinweis darüber. Darunter die Leiste **„Ohne Uhrzeit"**: ziehen legt die
+    Aufgabe auf die Viertelstunde unter dem Zeiger (30 min), ein Klick auf die
+    nächste Viertelstunde ab jetzt. Blöcke ziehen verschiebt in Viertelstunden,
+    der Griff unten ändert die Länge, ein Klick öffnet das Menü (Abhaken, Dauer
+    15 min–2 h, „Von der Timeline nehmen"); Escape bricht ein Ziehen ab.
+    Überschneidungen stehen nebeneinander. Maus und Finger über Pointer Events:
+    **der Finger zieht erst, wenn er 0,3 s still lag** (sonst scrollt er die
+    Timeline), am Griff sofort; beim Ziehen scrollt die Seite nicht, am oberen
+    und unteren Rand scrollt die Timeline mit. Wo ein Block steht, rechnet der
+    Browser selbst nach seiner Uhr — dieselbe Rechnung wie
+    `cockpit-ios/Fokus/Todo/TodayTimelineLayout.swift`; wer eine ändert, zieht die
+    andere nach. Nach Mitternacht und beim Zurückkehren in einen Tab, der länger
+    als 5 min stand, holt die Seite das Brett neu.
 - **Link** je Aufgabe, optional — für Aufgaben, die ein anderer Dienst anlegt
   (Torbens Feature-Wünsche landen als Unteraufgabe unter „Healthy“ mit Link
   auf ihre Wunsch-Seite). Im Browser und in Fokus ein kleines ↗ neben dem

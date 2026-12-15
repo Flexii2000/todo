@@ -60,5 +60,14 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home ./gradl
 Wie bei `habits`: Bezeichner englisch, Kommentare deutsch; kein Token im
 Repo (`/etc/todo.env`, vom Setup-Skript aus der nginx-Map geschrieben);
 Fehler als Klartext; committen **und** pushen — der Server baut aus dem Repo.
-Die Weboberfläche ist Vanilla-JS ohne Framework (`static/app.js`); sie
-zeichnet nur, was der Dienst liefert.
+Die Weboberfläche ist Vanilla-JS ohne Framework und ohne Build-Schritt
+(`static/app.js`); sie zeichnet nur, was der Dienst liefert. Einzige Ausnahme
+ist die Timeline in „Heute" (seit 15.12.): wo ein Block steht (Raster,
+Spalten bei Überschneidung, Zeitumstellung), rechnet der Browser wie Fokus
+(`cockpit-ios/Fokus/Todo/TodayTimelineLayout.swift`) - Änderungen dort und
+hier gemeinsam. Ziehen läuft über Pointer Events für Maus und Finger; der
+Finger zieht erst nach 0,3 s Stillhalten, sonst scrollt er. Die Bedienung
+lässt sich headless prüfen: lokale Instanz mit eigenem `--todo.data-file`/
+`--todo.calendar-file` (nie `/opt/todo/data`), Chrome unter
+`/usr/bin/google-chrome`, puppeteer-core nur im Scratch-Ordner (keine
+Abhängigkeit des Repos).

@@ -1,6 +1,8 @@
 // Das Brett: Bereiche als Kacheln, Aufgaben mit Unteraufgaben - und daneben
 // „Heute", die geholten Aufgaben in eigener Reihenfolge. Jede Antwort des
 // Dienstes ist das ganze Brett - hier wird nur gezeichnet, nie gerechnet.
+// Einzige Ausnahme ist die Timeline in „Heute": wo ein Block steht, rechnet
+// der Browser selbst (wie Fokus), der Dienst kennt nur Beginn und Dauer.
 (function () {
   "use strict";
 
@@ -174,7 +176,7 @@
     if (todo.reminders && todo.reminders.length) {
       title.append(el("span", "bell", "⏰ " + todo.reminders.length));
     }
-    // Eingeplant auf der Timeline in Fokus (seit 15.12.) - hier nur zu sehen.
+    // Eingeplant auf der Timeline (seit 15.12.) - in der Liste nur zu sehen.
     if (todo.slot) {
       const hm = (iso) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
       title.append(el("span", "bell", "🕒 " + hm(todo.slot.start) + "–" + hm(todo.slot.end)));
@@ -344,14 +346,22 @@
   // „Heute": eine Liste statt Kacheln, in Felix' Reihenfolge, zum Ziehen am
   // Griff. Heute Erledigtes bleibt an seinem Platz. Unten das Feld fuer
   // Aufgaben, die keiner Liste gehoeren.
-  function todayPanel(today) {
+  function todayPanel(today, calendar) {
     const tile = el("section", "area");
     const h2 = el("h2");
     h2.append(el("span", null, new Date().toLocaleDateString("de-DE",
       { weekday: "long", day: "2-digit", month: "2-digit" })),
-      el("span", "count", today.openCount + " offen"));
+      el("span", "count", today.openCount + " offen"), layoutSwitch());
     tile.append(h2);
 
+    if (layout === "timeline") {
+      tile.append(timelineView(today, calendar));
+      tile.append(addForm("Neue Aufgabe", (text) => run("POST", "todos", { title: text, today: true })));
+      todayEl.replaceChildren(tile);
+      afterTimelineRender();
+      return;
+    }
+    current = null;
     const list = el("ul", "todos ranked");
     for (const item of today.items) {
       const entry = el("li", "item");
@@ -421,19 +431,651 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // „Heute" als Timeline (seit 15.12., wie in Fokus): der Tag von 6 bis 24 Uhr,
+  // Felix' Termine als feste graue Bloecke, darauf die Aufgaben aus „Heute",
+  // die er dorthin zieht. Darunter die Leiste mit allem ohne Uhrzeit.
+  //
+  // Gerechnet wird in Minuten des Tages nach der Uhr des Browsers (0 =
+  // Mitternacht, 1440 = Mitternacht danach) - an den Tagen der Zeitumstellung
+  // liegt 14:00 so trotzdem auf der 14-Uhr-Linie. Die Rechnung ist dieselbe
+  // wie in cockpit-ios (TodayTimelineLayout.swift).
+  // ---------------------------------------------------------------------------
+
+  const TL = {
+    grid: 15,        // Raster beim Ziehen und beim Aendern der Laenge
+    fresh: 30,       // so lang ist ein frisch eingeplanter Block (Felix, 15.12.)
+    min: 15,         // kuerzer wird ein Block nicht
+    startHour: 6,    // frueher nur, wenn heute schon etwas vorher liegt
+    hourPx: 60,
+    hold: 300,       // so lange liegt der Finger still, bevor er zieht statt scrollt
+    staleMs: 60 * 60 * 1000,
+  };
+  const LAYOUT_KEY = "todo.todayLayout";
+
+  // Liste oder Timeline - merkt sich der Browser. Ohne Speicher (privates
+  // Fenster) eben die Liste.
+  function readLayout() {
+    try { return localStorage.getItem(LAYOUT_KEY) === "timeline" ? "timeline" : "list"; } catch (e) { return "list"; }
+  }
+  function storeLayout(value) {
+    try { localStorage.setItem(LAYOUT_KEY, value); } catch (e) { /* dann nur fuer diesen Besuch */ }
+  }
+
+  let layout = readLayout();
+  let lastBoard = null;
+  let lastRenderAt = 0;
+  let current = null;        // die gezeichnete Timeline: {scroller, lane, scale, nowLine}
+  let jumpToNow = true;      // beim naechsten sichtbaren Zeichnen zur Uhrzeit springen
+  let savedScroll = null;    // Scrollstand ueber ein Neuzeichnen hinweg
+  let drag = null;           // laufendes Ziehen - solange wartet ein neues Brett
+  let pendingBoard = null;
+  let suppressClickUntil = 0;
+  let menuEl = null;
+
+  function layoutSwitch() {
+    const seg = el("span", "seg");
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "Ansicht");
+    for (const [value, label] of [["list", "Liste"], ["timeline", "Timeline"]]) {
+      const b = el("button", layout === value ? "on" : null, label);
+      b.type = "button";
+      b.setAttribute("aria-pressed", layout === value ? "true" : "false");
+      b.addEventListener("click", () => {
+        if (layout === value) return;
+        layout = value;
+        storeLayout(value);
+        jumpToNow = true;
+        savedScroll = null;
+        if (lastBoard) render(lastBoard);
+      });
+      seg.append(b);
+    }
+    return seg;
+  }
+
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const hm = (date) => pad2(date.getHours()) + ":" + pad2(date.getMinutes());
+  // 1440 als „24:00", nicht als „00:00" - ein Block bis Mitternacht endet heute.
+  const hmMinute = (m) => pad2(Math.floor(m / 60)) + ":" + pad2(m % 60);
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()
+    && a.getDate() === b.getDate();
+
+  function durationLabel(minutes) {
+    if (minutes < 60) return minutes + " min";
+    if (minutes % 60 === 0) return minutes / 60 + " h";
+    return String(minutes / 60).replace(".", ",") + " h";
+  }
+
+  // Bei einer einzeln geholten Unteraufgabe mit der Aufgabe darueber, wie in der Liste.
+  const itemTitle = (item) => (item.parentTitle ? item.parentTitle + " › " : "") + item.todo.title;
+
+  // Uhrzeit <-> Hoehe, das Raster und wohin ein Block faellt.
+  function makeScale(now, earliest) {
+    const day = midnight(now);
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    let startHour = TL.startHour;
+    if (earliest && sameDay(earliest, now)) startHour = Math.min(startHour, earliest.getHours());
+    const s = {
+      day, next, startHour, endHour: 24,
+      startMinute: startHour * 60, endMinute: 1440,
+      ppm: TL.hourPx / 60,
+    };
+    s.height = (s.endMinute - s.startMinute) * s.ppm;
+    // Was vor dem Tag liegt, ist 0, was danach liegt, 1440.
+    s.minuteOf = (date) => {
+      if (date <= day) return 0;
+      if (date >= next) return 1440;
+      return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
+    };
+    s.dateAt = (m) => {
+      if (m >= 1440) return next;
+      const v = Math.max(0, m);
+      return new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(v / 60), v % 60);
+    };
+    s.y = (m) => (m - s.startMinute) * s.ppm;
+    s.minuteAtY = (y) => s.startMinute + y / s.ppm;
+    // So, dass der Block ganz auf die Timeline passt.
+    s.clamp = (start, minutes) => Math.min(Math.max(start, s.startMinute), Math.max(s.startMinute, s.endMinute - minutes));
+    // Die Viertelstunde, in der Zeiger oder Finger steht. Der Hauch: aus 15:00
+    // darf durch Rundung nie 14:59,99 werden.
+    s.snapped = (y, minutes) => s.clamp(Math.floor(s.minuteAtY(y) / TL.grid + 1e-6) * TL.grid, minutes);
+    s.moved = (start, dy, minutes) => s.clamp(start + Math.round(dy / s.ppm / TL.grid) * TL.grid, minutes);
+    s.resized = (minutes, start, dy) => {
+      const snapped = Math.round((minutes + dy / s.ppm) / TL.grid) * TL.grid;
+      return Math.min(Math.max(snapped, TL.min), Math.max(TL.min, s.endMinute - start));
+    };
+    // Die naechste volle Viertelstunde ab jetzt - wohin ein angeklickter Eintrag kommt.
+    s.nextQuarter = (date, minutes) => s.clamp(Math.ceil(s.minuteOf(date) / TL.grid - 1e-6) * TL.grid, minutes);
+    return s;
+  }
+
+  // Ueberlappende Bloecke nebeneinander, wie im Kalender: jede Gruppe
+  // zusammenhaengender Ueberschneidungen teilt sich die Breite, ein Block nimmt
+  // die erste freie Spalte. Termine und Aufgaben gemeinsam. Kurze Bloecke zaehlen
+  // so lang, wie sie gezeichnet werden, sonst ueberdeckten sie sich.
+  function placeColumns(blocks) {
+    const sorted = blocks.slice().sort((a, b) =>
+      a.start - b.start || b.end - a.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const result = {};
+    let group = [];
+    let ends = [];
+    let groupEnd = -Infinity;
+    const close = () => {
+      for (const m of group) result[m.id] = { column: m.column, columns: ends.length };
+      group = [];
+      ends = [];
+    };
+    for (const b of sorted) {
+      const end = Math.max(b.end, b.start + TL.min);
+      if (b.start >= groupEnd) { close(); groupEnd = end; } else groupEnd = Math.max(groupEnd, end);
+      let free = ends.findIndex((e) => e <= b.start);
+      if (free < 0) { ends.push(end); free = ends.length - 1; } else ends[free] = end;
+      group.push({ id: b.id, column: free });
+    }
+    close();
+    return result;
+  }
+
+  // Was die Timeline zeigt - fertig sortiert und verteilt.
+  function timelineModel(today, calendar, now) {
+    const day = midnight(now);
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    const onDay = ((calendar && calendar.events) || [])
+      .map((e) => ({ id: e.id, title: e.title, allDay: e.allDay, start: new Date(e.start), end: new Date(e.end) }))
+      .filter((e) => e.start < next && (e.end > day || (+e.end === +e.start && e.start >= day)));
+    const timed = onDay.filter((e) => !e.allDay).sort((a, b) => a.start - b.start);
+    // Ein Plan von einem anderen Tag zaehlt hier nicht: den von gestern schickt der
+    // Dienst nicht, einer fuer morgen steht in der Leiste.
+    const slotted = today.items.filter((i) => i.todo.slot && sameDay(new Date(i.todo.slot.start), now));
+    const starts = timed.map((e) => e.start).filter((d) => d >= day)
+      .concat(slotted.map((i) => new Date(i.todo.slot.start)));
+    const earliest = starts.length ? new Date(Math.min(...starts)) : null;
+    const scale = makeScale(now, earliest);
+    const planned = slotted.map((i) => ({
+      item: i, id: i.todo.id, minutes: i.todo.slot.minutes,
+      start: Math.round(scale.minuteOf(new Date(i.todo.slot.start))),
+    }));
+    const plannedIds = new Set(planned.map((p) => p.id));
+    const blocks = timed.map((e) => ({ id: "e:" + e.id, start: scale.minuteOf(e.start), end: scale.minuteOf(e.end) }))
+      .concat(planned.map((p) => ({ id: "t:" + p.id, start: p.start, end: p.start + p.minutes })));
+    return {
+      scale, planned, events: timed,
+      allDay: onDay.filter((e) => e.allDay),
+      // Offenes aus „Heute" ohne Platz von heute - die Leiste unten.
+      unplanned: today.items.filter((i) => !i.todo.doneAt && !plannedIds.has(i.todo.id)),
+      placements: placeColumns(blocks),
+    };
+  }
+
+  // Ohne Termine oder mit einem alten Stand sagt die Timeline es - sonst saehe
+  // ein leerer Tag aus wie ein freier.
+  function calendarNote(calendar, now) {
+    if (!calendar) return "Termine sind noch nicht da.";
+    if (now - new Date(calendar.syncedAt) <= TL.staleMs) return null;
+    return "Termine nicht aktuell – Stand " + fmtDateTime(calendar.syncedAt) + ".";
+  }
+
+  // Wo ein Block steht: kurze mindestens eine Viertelstunde hoch, alles auf der Timeline.
+  function boxFor(scale, start, end, placement) {
+    const top = Math.min(Math.max(start, scale.startMinute), scale.endMinute - TL.min);
+    const bottom = Math.min(Math.max(end, top + TL.min), scale.endMinute);
+    const p = placement || { column: 0, columns: 1 };
+    return {
+      top: scale.y(top), height: Math.max((bottom - top) * scale.ppm - 2, 14),
+      left: (p.column / p.columns) * 100, width: 100 / p.columns,
+    };
+  }
+
+  function placeBox(node, box) {
+    node.style.top = box.top + "px";
+    node.style.height = box.height + "px";
+    node.style.left = box.left + "%";
+    node.style.width = "calc(" + box.width + "% - 2px)";
+    // Kurze Bloecke in einer Zeile, mittlere mit einer Zeile Titel - sonst
+    // laege der Text unter dem Griff.
+    node.classList.toggle("short", box.height < 30);
+    node.classList.toggle("mid", box.height >= 30 && box.height < 56);
+  }
+
+  function timelineView(today, calendar) {
+    const now = new Date();
+    const model = timelineModel(today, calendar, now);
+    const scale = model.scale;
+    const wrap = el("div", "tl");
+
+    const note = calendarNote(calendar, now);
+    if (model.allDay.length || note) {
+      const head = el("div", "tl-head");
+      if (model.allDay.length) {
+        const caps = el("div", "tl-allday");
+        for (const e of model.allDay) {
+          const cap = el("span", "tl-cap", e.title);
+          cap.title = "Ganztägig: " + e.title;
+          caps.append(cap);
+        }
+        head.append(caps);
+      }
+      if (note) head.append(el("p", "tl-note", note));
+      wrap.append(head);
+    }
+
+    const scroller = el("div", "tl-scroll");
+    const body = el("div", "tl-body");
+    const hours = el("div", "tl-hours");
+    const lane = el("div", "tl-lane");
+    hours.setAttribute("aria-hidden", "true");
+    hours.style.height = lane.style.height = scale.height + "px";
+    for (let h = scale.startHour; h <= scale.endHour; h++) {
+      if (h < scale.endHour) {
+        const label = el("span", "tl-hour", pad2(h) + ":00");
+        label.style.top = scale.y(h * 60) + "px";
+        hours.append(label);
+        const half = el("div", "tl-line half");
+        half.style.top = scale.y(h * 60 + 30) + "px";
+        lane.append(half);
+      }
+      const line = el("div", "tl-line");
+      line.style.top = scale.y(h * 60) + "px";
+      lane.append(line);
+    }
+
+    for (const e of model.events) {
+      const node = el("div", "tl-block tl-event");
+      const start = scale.minuteOf(e.start);
+      const end = scale.minuteOf(e.end);
+      placeBox(node, boxFor(scale, start, end, model.placements["e:" + e.id]));
+      const time = hm(e.start) + "–" + (e.end >= scale.next ? "24:00" : hm(e.end));
+      node.append(el("span", "t", e.title), el("span", "when", time));
+      node.setAttribute("aria-label", "Termin " + e.title + ", " + time);
+      lane.append(node);
+    }
+    for (const p of model.planned) lane.append(todoBlock(p, model));
+
+    const nowLine = el("div", "tl-now");
+    nowLine.setAttribute("aria-hidden", "true");
+    lane.append(nowLine);
+
+    body.append(hours, lane);
+    scroller.append(body);
+    scroller.addEventListener("scroll", () => { savedScroll = scroller.scrollTop; }, { passive: true });
+    wrap.append(scroller, dock(today, model));
+    current = { scroller, lane, scale, nowLine };
+    placeNowLine();
+    return wrap;
+  }
+
+  // Die rote Linie bei der aktuellen Uhrzeit - jede halbe Minute nachgezogen.
+  function placeNowLine() {
+    if (!current) return;
+    const now = new Date();
+    const minute = current.scale.minuteOf(now);
+    const show = sameDay(now, current.scale.day) && minute >= current.scale.startMinute;
+    current.nowLine.hidden = !show;
+    if (show) current.nowLine.style.top = current.scale.y(minute) + "px";
+  }
+
+  // Nach dem Zeichnen: Scrollstand zurueck - oder, beim Oeffnen, zur Uhrzeit.
+  // Auf einem versteckten Reiter geht beides nicht, dann beim Zeigen (showView).
+  function afterTimelineRender() {
+    if (!current || todayEl.hidden) return;
+    const sc = current.scroller;
+    if (!sc.clientHeight) return;
+    if (jumpToNow || savedScroll == null) {
+      const now = new Date();
+      const y = sameDay(now, current.scale.day) ? current.scale.y(current.scale.minuteOf(now)) : 0;
+      sc.scrollTop = Math.max(0, y - sc.clientHeight / 3);
+      jumpToNow = false;
+    } else {
+      sc.scrollTop = savedScroll;
+    }
+    savedScroll = sc.scrollTop;
+  }
+
+  function todoBlock(p, model) {
+    const scale = model.scale;
+    const todo = p.item.todo;
+    const node = el("div", "tl-block tl-todo" + (todo.doneAt ? " done" : ""));
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    node.dataset.id = todo.id;
+    const placement = model.placements["t:" + p.id];
+    const title = el("span", "t", itemTitle(p.item));
+    const when = el("span", "when");
+    node.append(title, when);
+    const show = (v) => {
+      placeBox(node, boxFor(scale, v.start, v.start + v.minutes, placement));
+      when.textContent = hmMinute(v.start) + "–" + hmMinute(v.start + v.minutes);
+      node.setAttribute("aria-label", itemTitle(p.item) + ", " + when.textContent
+        + (todo.doneAt ? ", erledigt" : "") + ". Klicken für Dauer, Abhaken und Entfernen");
+    };
+    show(p);
+
+    pressDrag(node, blockGesture(node, p, scale, show, "move"));
+    if (!todo.doneAt && node.style.height && parseFloat(node.style.height) >= 28) {
+      const grip = el("span", "tl-grip");
+      grip.title = "Ziehen ändert die Dauer";
+      node.append(grip);
+      pressDrag(grip, blockGesture(node, p, scale, show, "resize"), true);
+    }
+    node.addEventListener("click", () => {
+      if (Date.now() < suppressClickUntil) return;
+      openMenu(node, p, scale);
+    });
+    node.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openMenu(node, p, scale); }
+    });
+    return node;
+  }
+
+  // Verschieben in Viertelstunden oder die Laenge am Griff unten.
+  function blockGesture(node, p, scale, show, kind) {
+    return {
+      scrolls: "always",
+      start(g) {
+        closeMenu();
+        g.scroll0 = current.scroller.scrollTop;
+        g.value = { start: p.start, minutes: p.minutes };
+        node.classList.add("lifted");
+      },
+      move(g) {
+        const dy = g.y - g.y0 + current.scroller.scrollTop - g.scroll0;
+        g.value = kind === "move"
+          ? { start: scale.moved(p.start, dy, p.minutes), minutes: p.minutes }
+          : { start: p.start, minutes: scale.resized(p.minutes, p.start, dy) };
+        show(g.value);
+      },
+      end(g, released) {
+        node.classList.remove("lifted");
+        const v = g.value;
+        if (!released || v.start === p.start && v.minutes === p.minutes) { show(p); return false; }
+        // Der Block bleibt, wo er losgelassen wurde, bis das Brett kommt.
+        setSlot(p.id, scale, v.start, v.minutes);
+        return true;
+      },
+    };
+  }
+
+  async function setSlot(id, scale, start, minutes) {
+    const ok = await run("PUT", "todos/" + id + "/slot", { start: scale.dateAt(start).toISOString(), minutes });
+    // Nimmt der Dienst es nicht an, stuende sonst ein Plan da, den es nicht gibt.
+    if (!ok && lastBoard) render(lastBoard);
+  }
+
+  // Die Leiste: was noch keine Uhrzeit hat.
+  function dock(today, model) {
+    const box = el("div", "tl-dock");
+    box.append(el("p", "tl-dock-label", model.unplanned.length
+      ? "Ohne Uhrzeit – auf die Timeline ziehen oder anklicken"
+      : today.items.length ? "Alles eingeplant." : "Nichts in Heute."));
+    if (!model.unplanned.length) return box;
+    const chips = el("div", "tl-chips");
+    for (const item of model.unplanned) {
+      const chip = el("button", "tl-chip", itemTitle(item));
+      chip.type = "button";
+      chip.title = "Klicken plant ab der nächsten Viertelstunde ein, ziehen auf eine Uhrzeit";
+      chip.addEventListener("click", () => {
+        if (Date.now() < suppressClickUntil) return;
+        const minutes = TL.fresh;
+        setSlot(item.todo.id, model.scale, model.scale.nextQuarter(new Date(), minutes), minutes);
+      });
+      pressDrag(chip, chipGesture(chip, item, model.scale));
+      chips.append(chip);
+    }
+    box.append(chips);
+    return box;
+  }
+
+  // Aus der Leiste auf eine Uhrzeit: beginnt in der Viertelstunde unter dem
+  // Zeiger, 30 Minuten lang.
+  function chipGesture(chip, item, scale) {
+    let ghost = null;
+    let preview = null;
+    const target = (g) => {
+      const r = current.scroller.getBoundingClientRect();
+      const top = Math.max(r.top, 0);
+      const bottom = Math.min(r.bottom, window.innerHeight);
+      if (g.x < r.left || g.x > r.right || g.y < top || g.y > bottom) return null;
+      return scale.snapped(g.y - current.lane.getBoundingClientRect().top, TL.fresh);
+    };
+    return {
+      scrolls: "inside",
+      start(g) {
+        closeMenu();
+        ghost = el("div", "tl-ghost", itemTitle(item));
+        document.body.append(ghost);
+        chip.classList.add("lifted");
+        this.move(g);
+      },
+      move(g) {
+        ghost.style.transform = "translate(" + (g.x - 14) + "px," + (g.y - 18) + "px)";
+        g.target = target(g);
+        current.lane.classList.toggle("drop", g.target != null);
+        if (g.target == null) {
+          if (preview) { preview.remove(); preview = null; }
+          return;
+        }
+        if (!preview) {
+          preview = el("div", "tl-block tl-preview");
+          preview.append(el("span", "t", itemTitle(item)), el("span", "when"));
+          current.lane.append(preview);
+        }
+        placeBox(preview, boxFor(scale, g.target, g.target + TL.fresh));
+        preview.lastChild.textContent = hmMinute(g.target) + "–" + hmMinute(g.target + TL.fresh);
+      },
+      end(g, released) {
+        ghost.remove();
+        chip.classList.remove("lifted");
+        current.lane.classList.remove("drop");
+        if (!released || g.target == null) {
+          if (preview) preview.remove();
+          return false;
+        }
+        // Die Vorschau bleibt stehen, bis das Brett kommt.
+        setSlot(item.todo.id, scale, g.target, TL.fresh);
+        return true;
+      },
+    };
+  }
+
+  // Druecken und Ziehen mit Maus, Stift und Finger (Pointer Events). Die Maus
+  // zieht, sobald sie sich bewegt. Der Finger erst, wenn er kurz still lag - ein
+  // Wischen ueber einen Block scrollt weiter die Timeline. Am Griff (immediate)
+  // zieht auch der Finger sofort; dort ist das Scrollen per CSS aus.
+  // Ein kurzer Druck ohne Ziehen bleibt ein Klick (click-Event).
+  function pressDrag(node, handlers, immediate) {
+    node.addEventListener("pointerdown", (ev) => {
+      if (drag || !ev.isPrimary || (ev.pointerType === "mouse" && ev.button !== 0)) return;
+      ev.stopPropagation(); // der Griff liegt im Block
+      const waits = ev.pointerType === "touch" && !immediate;
+      if (!waits) ev.preventDefault(); // keine Textauswahl mit der Maus
+      const g = { pointerId: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
+        active: false, handlers, armed: false };
+      const activate = () => {
+        if (g.active) return;
+        g.active = true;
+        drag = g;
+        document.body.classList.add("tl-dragging");
+        suppressClickUntil = Infinity;
+        if (ev.pointerType === "touch" && navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { /* egal */ } }
+        handlers.start(g);
+        requestAnimationFrame(autoScroll);
+      };
+      const timer = waits ? setTimeout(activate, TL.hold) : null;
+      const finish = (released) => {
+        clearTimeout(timer);
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", up);
+        document.removeEventListener("pointercancel", cancel);
+        document.removeEventListener("keydown", key, true);
+        if (!g.active) return;
+        drag = null;
+        document.body.classList.remove("tl-dragging");
+        // Das click-Event nach dem Loslassen gehoert noch zum Ziehen.
+        suppressClickUntil = Date.now() + 400;
+        const saving = handlers.end(g, released);
+        if (pendingBoard) {
+          const board = pendingBoard;
+          pendingBoard = null;
+          if (!saving) render(board);
+        }
+      };
+      const move = (e) => {
+        if (e.pointerId !== g.pointerId) return;
+        g.x = e.clientX;
+        g.y = e.clientY;
+        if (!g.active) {
+          const dist = Math.hypot(g.x - g.x0, g.y - g.y0);
+          if (waits) { if (dist > 8) finish(false); return; } // der Finger will scrollen
+          if (dist < 4) return;
+          activate();
+        }
+        handlers.move(g);
+      };
+      const up = (e) => { if (e.pointerId === g.pointerId) finish(true); };
+      const cancel = (e) => { if (e.pointerId === g.pointerId) finish(false); };
+      // Escape bricht ab - der Block springt zurueck.
+      const key = (e) => { if (e.key === "Escape" && g.active) { e.preventDefault(); finish(false); } };
+      // Am Dokument, nicht am Element: ein Neuzeichnen haengt Elemente um.
+      document.addEventListener("pointermove", move);
+      document.addEventListener("pointerup", up);
+      document.addEventListener("pointercancel", cancel);
+      document.addEventListener("keydown", key, true);
+    });
+    // Langes Druecken oeffnet auf Android sonst das Kontextmenue.
+    node.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  }
+
+  // Waehrend gezogen wird, scrollt der Finger nicht die Seite. Am Dokument und
+  // ausdruecklich nicht passiv - Safari nimmt preventDefault sonst nicht an.
+  document.addEventListener("touchmove", (ev) => { if (drag && ev.cancelable) ev.preventDefault(); }, { passive: false });
+
+  // Am oberen und unteren Rand der Timeline scrollt sie beim Ziehen mit - je
+  // tiefer im Rand, desto schneller. Ein Eintrag aus der Leiste kommt von unten:
+  // fuer ihn erst, wenn er einmal mitten in der Timeline war.
+  function autoScroll() {
+    const g = drag;
+    if (!g || !current) return;
+    const sc = current.scroller;
+    const r = sc.getBoundingClientRect();
+    const top = Math.max(r.top, 0);
+    const bottom = Math.min(r.bottom, window.innerHeight);
+    const zone = Math.min(48, (bottom - top) / 4);
+    let speed = 0;
+    if (g.handlers.scrolls === "inside") {
+      const inside = g.x >= r.left && g.x <= r.right && g.y >= top && g.y <= bottom;
+      if (inside && g.y > top + zone && g.y < bottom - zone) g.armed = true;
+      if (!inside || !g.armed) { requestAnimationFrame(autoScroll); return; }
+    }
+    if (g.y < top + zone) speed = -Math.min(1, (top + zone - g.y) / zone);
+    else if (g.y > bottom - zone) speed = Math.min(1, (g.y - (bottom - zone)) / zone);
+    if (speed) {
+      const before = sc.scrollTop;
+      sc.scrollTop = before + speed * 14;
+      if (sc.scrollTop !== before) g.handlers.move(g);
+    }
+    requestAnimationFrame(autoScroll);
+  }
+
+  // Das kleine Menue an einem Block: abhaken, Dauer, von der Timeline nehmen.
+  function openMenu(anchor, p, scale) {
+    closeMenu();
+    const todo = p.item.todo;
+    const menu = el("div", "tl-menu");
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", itemTitle(p.item));
+    menu.append(el("p", "tl-menu-title", itemTitle(p.item)),
+      el("p", "tl-menu-time", hmMinute(p.start) + "–" + hmMinute(p.start + p.minutes)));
+    const item = (text, cls, action) => {
+      const b = el("button", cls, text);
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.addEventListener("click", () => { closeMenu(); action(); });
+      return b;
+    };
+    menu.append(item(todo.doneAt ? "Wieder öffnen" : "Abhaken", "act", () =>
+      run(todo.doneAt ? "DELETE" : "POST", "todos/" + todo.id + "/done")));
+    const durs = el("div", "durs");
+    durs.append(el("span", "lbl", "Dauer"));
+    for (const minutes of [15, 30, 60, 90, 120]) {
+      const b = item(durationLabel(minutes), minutes === p.minutes ? "on" : null, () => {
+        if (minutes === p.minutes) return;
+        // Nicht ueber Mitternacht hinaus.
+        setSlot(p.id, scale, p.start, Math.min(minutes, Math.max(TL.min, scale.endMinute - p.start)));
+      });
+      b.setAttribute("aria-pressed", minutes === p.minutes ? "true" : "false");
+      durs.append(b);
+    }
+    menu.append(durs);
+    menu.append(item("Von der Timeline nehmen", "act danger", () => run("DELETE", "todos/" + todo.id + "/slot")));
+    document.body.append(menu);
+
+    const r = anchor.getBoundingClientRect();
+    const left = Math.min(Math.max(8, r.left), window.innerWidth - menu.offsetWidth - 8);
+    let top = r.bottom + 6;
+    if (top + menu.offsetHeight > window.innerHeight - 8) top = Math.max(8, r.top - menu.offsetHeight - 6);
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+    menuEl = menu;
+    const first = menu.querySelector("button");
+    if (first) first.focus({ preventScroll: true });
+    setTimeout(() => {
+      document.addEventListener("pointerdown", outsideMenu, true);
+      document.addEventListener("keydown", menuKey, true);
+      window.addEventListener("scroll", closeMenu, true);
+      window.addEventListener("resize", closeMenu);
+    });
+  }
+
+  function outsideMenu(ev) { if (menuEl && !menuEl.contains(ev.target)) closeMenu(); }
+  function menuKey(ev) { if (ev.key === "Escape") closeMenu(); }
+
+  function closeMenu() {
+    if (!menuEl) return;
+    menuEl.remove();
+    menuEl = null;
+    document.removeEventListener("pointerdown", outsideMenu, true);
+    document.removeEventListener("keydown", menuKey, true);
+    window.removeEventListener("scroll", closeMenu, true);
+    window.removeEventListener("resize", closeMenu);
+  }
+
+  // Die Linie wandert mit; nach Mitternacht holt die Seite das neue Brett (ein
+  // Plan von gestern faellt dann weg). Wer den Tab nach einer Weile wieder
+  // aufmacht, bekommt einen frischen Stand - auch die Termine.
+  setInterval(() => {
+    if (!current) return;
+    if (!sameDay(new Date(), current.scale.day)) { if (!document.hidden && !drag) load(); return; }
+    placeNowLine();
+  }, 30000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || drag) return;
+    const dayChanged = current && !sameDay(new Date(), current.scale.day);
+    if (dayChanged || Date.now() - lastRenderAt > 5 * 60 * 1000) load();
+  });
+
   // Welcher Reiter: „#heute" in der Adresse, damit ein Lesezeichen direkt dorthin fuehrt.
   function showView() {
     const today = location.hash === "#heute";
+    // Wer nach „Heute" wechselt, sieht die Timeline bei der aktuellen Uhrzeit.
+    if (today && todayEl.hidden) jumpToNow = true;
     boardEl.hidden = today;
     todayEl.hidden = !today;
     document.getElementById("tab-board").classList.toggle("on", !today);
     document.getElementById("tab-today").classList.toggle("on", today);
     document.title = today ? "Heute" : "To-Do";
+    if (today) afterTimelineRender();
   }
   window.addEventListener("hashchange", showView);
 
   function render(board) {
-    todayPanel(board.today);
+    // Waehrend gezogen wird, bleibt die Timeline stehen - das Brett kommt danach.
+    if (drag) { pendingBoard = board; return; }
+    lastBoard = board;
+    lastRenderAt = Date.now();
+    closeMenu();
+    todayPanel(board.today, board.calendar);
     boardEl.replaceChildren();
     for (const area of board.areas) boardEl.append(areaTile(area));
     const fresh = el("section", "area new");
