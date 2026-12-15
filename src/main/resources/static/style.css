@@ -93,9 +93,21 @@ li.todo .x, .area .x { border:0; background:none; color:var(--muted); cursor:poi
 li.todo .x:hover, .area .x:hover { color:var(--danger); background:var(--grid); }
 li.todo .pin:hover { color:var(--accent); }
 
-/* „Heute": eine Liste, nicht breiter als zum Lesen noetig. Die Unteraufgaben
+/* „Heute": links die Liste, rechts die Timeline - immer beide (Felix,
+   2026-12-15). Zusammen so hoch wie das Fenster, jede Kachel scrollt fuer sich.
+   6.25rem = Rand oben, Reiter und Abstand darunter, etwas Luft unten. Auf dem
+   Handy (siehe unten) untereinander, die Liste zuerst. Die Unteraufgaben
    ruecken unter den Text, also um Griff und Haken weiter als im Bereich. */
-.today { max-width:42rem; }
+.today { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1rem;
+  height:calc(100vh - 6.25rem); min-height:26rem; }
+@supports (height:1svh) { .today { height:calc(100svh - 6.25rem); } }
+body.on-today .wrap { padding-bottom:1.5rem; }
+.today > .area { min-height:0; }
+.today-scroll { flex:1 1 auto; min-height:0; overflow-y:auto; margin:0 -1.1rem; padding:0 1.1rem; }
+@media (max-width:52rem) {
+  .today { display:flex; flex-direction:column; height:auto; min-height:0; }
+  .today-scroll { overflow:visible; }
+}
 ul.ranked > li.item > ul.todos { margin:0; }
 ul.ranked ul.todos ul.todos { margin-left:3.2rem; }
 ul.ranked > li.item { border-radius:.5rem; }
@@ -133,28 +145,32 @@ li.todo.ghost input:focus { outline:none; }
 
 /* --- „Heute" als Timeline (seit 2026-12-15, wie in Fokus) ------------------ */
 /* Der Umschalter Liste/Timeline rechts in der Kopfzeile von „Heute". */
-/* Auf dem Handy bricht die Kopfzeile lieber zwischen den Teilen als mitten im Datum. */
-.today .area h2 { flex-wrap:wrap; row-gap:.4rem; }
-.today .area h2 > span:not(.seg) { white-space:nowrap; }
-.area h2 .seg { margin-left:auto; display:inline-flex; padding:2px; border-radius:.45rem;
-  background:var(--grid); text-transform:none; letter-spacing:0; }
-.seg button { border:0; background:none; font:inherit; font-size:.75rem; font-weight:600;
-  color:var(--ink-2); padding:.12rem .6rem; border-radius:.35rem; cursor:pointer; }
-.seg button.on { background:var(--surface); color:var(--ink); box-shadow:0 1px 2px var(--shadow); }
+/* Am Text einer Zeile in „Heute" zieht man sie auf die Timeline: keine
+   Textauswahl und kein Kontextmenue, wenn der Finger darauf liegen bleibt. */
+.today li.todo .title.plannable { user-select:none; -webkit-user-select:none;
+  -webkit-touch-callout:none; touch-action:manipulation; }
+.today li.todo.lifted { opacity:.45; }
+li.todo .plan { display:flex; align-items:center; padding:.2rem .3rem; }
+li.todo .plan svg { width:.95rem; height:.95rem; }
+li.todo .plan:hover { color:var(--accent); }
 
-.tl { display:flex; flex-direction:column; gap:.6rem; }
+.tl { display:flex; flex-direction:column; gap:.6rem; flex:1 1 auto; min-height:0; }
 .tl-head { display:flex; flex-direction:column; gap:.35rem; }
 .tl-allday { display:flex; flex-wrap:wrap; gap:.35rem; }
 .tl-cap { font-size:.75rem; font-weight:600; color:var(--event-ink); background:var(--event);
   border-radius:999px; padding:.15rem .7rem; max-width:100%; overflow:hidden;
   text-overflow:ellipsis; white-space:nowrap; }
-.tl-note { margin:0; font-size:.75rem; color:var(--muted); }
+.tl-note, .tl-hint { margin:0; font-size:.75rem; color:var(--muted); }
 
-/* Eigener Scrollbereich bis an den Rand der Kachel; der Tag ist 18 Stunden hoch. */
-.tl-scroll { position:relative; overflow-y:auto; height:clamp(18rem, 62vh, 46rem);
-  margin:0 -1.1rem; padding:0 1.1rem 0 .4rem; border-top:1px solid var(--ring);
-  border-bottom:1px solid var(--ring); }
-@supports (height:1svh) { .tl-scroll { height:clamp(18rem, 62svh, 46rem); } }
+/* Eigener Scrollbereich bis an den Rand der Kachel und bis unten; der Tag ist
+   18 Stunden hoch. Auf dem Handy eine feste Hoehe unter der Liste. */
+.tl-scroll { position:relative; overflow-y:auto; flex:1 1 auto; min-height:0;
+  margin:0 -1.1rem -1rem; padding:0 1.1rem 0 .4rem; border-top:1px solid var(--ring);
+  border-radius:0 0 .75rem .75rem; }
+@media (max-width:52rem) {
+  .tl-scroll { flex:none; height:clamp(18rem, 70vh, 46rem); }
+  @supports (height:1svh) { .tl-scroll { height:clamp(18rem, 70svh, 46rem); } }
+}
 .tl-body { display:flex; padding:12px 0; }
 .tl-hours { position:relative; flex:none; width:2.9rem; }
 .tl-hour { position:absolute; right:.45rem; transform:translateY(-50%); font-size:.6875rem;
@@ -196,17 +212,9 @@ li.todo.ghost input:focus { outline:none; }
 .tl-now::before { content:""; position:absolute; left:0; top:-6px; width:10px; height:10px;
   border-radius:50%; background:var(--now); }
 
-/* Die Leiste: was noch keine Uhrzeit hat. */
-.tl-dock { display:flex; flex-direction:column; gap:.45rem; }
-.tl-dock-label { margin:0; font-size:.75rem; color:var(--muted); }
-.tl-chips { display:flex; flex-wrap:wrap; gap:.4rem; }
-.tl-chip, .tl-ghost { font:inherit; font-size:.875rem; border:0; border-radius:999px;
-  padding:.35rem .85rem; background:var(--accent-soft); color:var(--ink); max-width:100%;
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tl-chip { cursor:grab; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
-  touch-action:manipulation; }
-.tl-chip:hover { box-shadow:inset 0 0 0 1px var(--accent); }
-.tl-chip.lifted { opacity:.4; }
+/* Was beim Ziehen aus der Liste am Zeiger haengt. */
+.tl-ghost { font:inherit; font-size:.875rem; border:0; border-radius:999px; padding:.35rem .85rem;
+  color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tl-ghost { position:fixed; left:0; top:0; z-index:50; max-width:16rem; pointer-events:none;
   background:var(--surface); box-shadow:0 6px 18px var(--shadow), inset 0 0 0 1.5px var(--accent); }
 body.tl-dragging, body.tl-dragging * { cursor:grabbing !important; user-select:none;

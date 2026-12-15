@@ -65,8 +65,10 @@ Die Weboberfläche ist Vanilla-JS ohne Framework und ohne Build-Schritt
 ist die Timeline in „Heute" (seit 15.12.): wo ein Block steht (Raster,
 Spalten bei Überschneidung, Zeitumstellung), rechnet der Browser wie Fokus
 (`cockpit-ios/Fokus/Todo/TodayTimelineLayout.swift`) - Änderungen dort und
-hier gemeinsam. Ziehen läuft über Pointer Events für Maus und Finger; der
-Finger zieht erst nach 0,3 s Stillhalten, sonst scrollt er. Die Bedienung
+hier gemeinsam. „Heute“ zeigt Liste und Timeline immer nebeneinander (schmal
+untereinander), ohne Umschalter; eingeplant wird durch Ziehen am Text einer
+Zeile oder mit der Uhr daneben. Ziehen läuft über Pointer Events für Maus und
+Finger; der Finger zieht erst nach 0,3 s Stillhalten, sonst scrollt er. Die Bedienung
 lässt sich headless prüfen: lokale Instanz mit eigenem `--todo.data-file`/
 `--todo.calendar-file` (nie `/opt/todo/data`), Chrome unter
 `/usr/bin/google-chrome`, puppeteer-core nur im Scratch-Ordner (keine

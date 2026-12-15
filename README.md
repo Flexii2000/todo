@@ -56,25 +56,35 @@ Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
     alle 5 Minuten per CalDAV und schickt sie mit `PUT /api/calendar`. Der Dienst
     merkt sich den letzten Stand (`data/calendar.json`) und legt jedem Brett die
     Termine von heute und morgen bei (`calendar`, mit `syncedAt`).
-  - **Im Browser** (seit 2026-12-15 abends, wie in Fokus): oben in „Heute" der
-    Umschalter **Liste | Timeline**, gemerkt im Browser (`localStorage`
-    `todo.todayLayout`, ohne Speicher die Liste). Die Timeline zeigt 06–24 Uhr
-    (früher, wenn heute schon vorher etwas liegt), springt beim Öffnen zur roten
-    Linie der aktuellen Uhrzeit, Termine grau und fest, ganztägige oben als
-    Kapseln. Fehlen die Termine oder sind sie älter als eine Stunde, steht ein
-    Hinweis darüber. Darunter die Leiste **„Ohne Uhrzeit"**: ziehen legt die
-    Aufgabe auf die Viertelstunde unter dem Zeiger (30 min), ein Klick auf die
-    nächste Viertelstunde ab jetzt. Blöcke ziehen verschiebt in Viertelstunden,
-    der Griff unten ändert die Länge, ein Klick öffnet das Menü (Abhaken, Dauer
-    15 min–2 h, „Von der Timeline nehmen"); Escape bricht ein Ziehen ab.
-    Überschneidungen stehen nebeneinander. Maus und Finger über Pointer Events:
-    **der Finger zieht erst, wenn er 0,3 s still lag** (sonst scrollt er die
-    Timeline), am Griff sofort; beim Ziehen scrollt die Seite nicht, am oberen
-    und unteren Rand scrollt die Timeline mit. Wo ein Block steht, rechnet der
-    Browser selbst nach seiner Uhr — dieselbe Rechnung wie
-    `cockpit-ios/Fokus/Todo/TodayTimelineLayout.swift`; wer eine ändert, zieht die
-    andere nach. Nach Mitternacht und beim Zurückkehren in einen Tab, der länger
-    als 5 min stand, holt die Seite das Brett neu.
+  - **Im Browser** (seit 2026-12-15 abends): **Liste und Timeline immer
+    beide**, kein Umschalter (Felix: „ich will da immer beides sehen“) — breit
+    die Liste links, die Timeline rechts, zusammen so hoch wie das Fenster, jede
+    scrollt für sich; schmal (iPhone hochkant, unter 52rem) untereinander, die
+    Liste zuerst. Die Timeline zeigt 06–24 Uhr (früher, wenn heute schon vorher
+    etwas liegt), springt beim Öffnen zur roten Linie der aktuellen Uhrzeit,
+    Termine grau und fest, ganztägige oben als Kapseln; fehlen die Termine oder
+    sind sie älter als eine Stunde, steht ein Hinweis darüber.
+    - **Einplanen:** eine offene Aufgabe **am Text** aus der Liste auf die
+      Timeline ziehen — sie beginnt in der Viertelstunde unter dem Zeiger,
+      30 min (eine schon heute eingeplante behält ihre Länge). Oder die **Uhr**
+      in der Zeile: ab der nächsten Viertelstunde, 30 min. Ein Klick auf den
+      Text klappt wie bisher die Details auf, geordnet wird weiter am Griff ⠿.
+      Die Leiste „Ohne Uhrzeit“ gibt es dafür nicht mehr.
+    - **Auf der Timeline:** Blöcke ziehen verschiebt in Viertelstunden, der
+      Griff unten ändert die Länge, ein Klick öffnet das Menü (Abhaken, Dauer
+      15 min–2 h, „Von der Timeline nehmen“); Escape bricht ein Ziehen ab.
+      Überschneidungen stehen nebeneinander.
+    - **Maus und Finger** über Pointer Events: der Finger zieht erst, wenn er
+      0,3 s still lag (sonst scrollt er), am Griff sofort. Beim Ziehen scrollt
+      die Seite nicht von selbst mit dem Finger; am Rand der Timeline scrollt
+      sie mit, und auf dem Handy scrollt die Seite am Fensterrand mit, solange
+      die Timeline unter der Liste noch nicht ganz im Bild ist.
+    - Wo ein Block steht, rechnet der Browser nach seiner Uhr — dieselbe
+      Rechnung wie `cockpit-ios/Fokus/Todo/TodayTimelineLayout.swift`; wer eine
+      ändert, zieht die andere nach. Nach Mitternacht und beim Zurückkehren in
+      einen Tab, der länger als 5 min stand, holt die Seite das Brett neu. Den
+      gemerkten Wert des früheren Umschalters (`localStorage`
+      `todo.todayLayout`) löscht die Seite beim Laden.
 - **Link** je Aufgabe, optional — für Aufgaben, die ein anderer Dienst anlegt
   (Torbens Feature-Wünsche landen als Unteraufgabe unter „Healthy“ mit Link
   auf ihre Wunsch-Seite). Im Browser und in Fokus ein kleines ↗ neben dem
