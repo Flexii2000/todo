@@ -1,16 +1,20 @@
 package com.fherrmann.todo.service;
 
+import com.fherrmann.todo.calendar.CalendarStore;
 import com.fherrmann.todo.dto.AreaRequest;
 import com.fherrmann.todo.dto.Board;
+import com.fherrmann.todo.dto.SlotRequest;
 import com.fherrmann.todo.dto.TodayOrder;
 import com.fherrmann.todo.dto.TodoRequest;
 import com.fherrmann.todo.dto.ReminderRequest;
 import com.fherrmann.todo.model.Area;
 import com.fherrmann.todo.model.Reminder;
+import com.fherrmann.todo.model.Slot;
 import com.fherrmann.todo.model.Todo;
 import com.fherrmann.todo.model.TodoData;
 import com.fherrmann.todo.push.PushNotifier;
 import com.fherrmann.todo.repository.TodoRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,6 +26,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -58,6 +63,10 @@ public class TodoService {
     static final int MAX_LINK = 500;
     static final int MAX_NOTIFICATION_TITLE = 100;
     static final int MAX_NOTIFICATION_BODY = 300;
+    /** So lang ist ein frisch auf die Timeline gezogener Block in Fokus. */
+    static final int DEFAULT_SLOT_MINUTES = 30;
+    static final int MIN_SLOT_MINUTES = 5;
+    static final int MAX_SLOT_MINUTES = 24 * 60;
     /** Kennungen, die ein Client selbst vergibt: kleingeschriebene UUIDs, wie der Dienst sie auch erzeugt. */
     private static final Pattern CLIENT_ID = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
@@ -65,13 +74,21 @@ public class TodoService {
     private final PushNotifier notifier;
     private final Clock clock;
     private final Duration doneVisible;
+    /** Termine fuer die Timeline; {@code null} in Tests, die sie nicht brauchen. */
+    private final CalendarStore calendar;
 
+    public TodoService(TodoRepository repository, PushNotifier notifier, Clock clock, int doneVisibleDays) {
+        this(repository, notifier, clock, doneVisibleDays, null);
+    }
+
+    @Autowired
     public TodoService(TodoRepository repository, PushNotifier notifier, Clock clock,
-                       @Value("${todo.done-visible-days:3}") int doneVisibleDays) {
+                       @Value("${todo.done-visible-days:3}") int doneVisibleDays, CalendarStore calendar) {
         this.repository = repository;
         this.notifier = notifier;
         this.clock = clock;
         this.doneVisible = Duration.ofDays(doneVisibleDays);
+        this.calendar = calendar;
     }
 
     // MARK: - Das Brett
@@ -82,6 +99,7 @@ public class TodoService {
 
     Board board(TodoData data, boolean includeHidden) {
         Instant now = Instant.now(clock);
+        LocalDate day = LocalDate.now(clock);
         Set<String> inToday = new HashSet<>(data.today());
         List<Board.AreaView> areas = new ArrayList<>();
         int hiddenTotal = 0;
@@ -107,12 +125,12 @@ public class TodoService {
                     if (!child.isDone()) {
                         open++;
                     }
-                    children.add(view(child, List.of(), inToday));
+                    children.add(view(child, List.of(), inToday, day));
                 }
                 if (!todo.isDone()) {
                     open++;
                 }
-                tops.add(view(todo, children, inToday));
+                tops.add(view(todo, children, inToday, day));
             }
             hiddenTotal += hidden;
             areas.add(new Board.AreaView(area.id(), area.name(), area.position(), open, hidden, tops));
@@ -123,7 +141,7 @@ public class TodoService {
         // zaehlt zu den aelteren erledigten wie das aus den Bereichen.
         hiddenTotal += (int) data.todos().stream()
                 .filter(t -> t.isAdHoc() && !shownToday.contains(t.id())).count();
-        return new Board(areas, today, includeHidden, hiddenTotal, now);
+        return new Board(areas, today, includeHidden, hiddenTotal, now, calendar == null ? null : calendar.view());
     }
 
     /**
@@ -180,7 +198,7 @@ public class TodoService {
                         openCount++;
                     }
                     shown.add(child.id());
-                    children.add(view(child, List.of(), inToday));
+                    children.add(view(child, List.of(), inToday, day));
                 }
             }
             shown.add(todo.id());
@@ -189,7 +207,7 @@ public class TodoService {
             }
             items.add(new Board.TodayItem(todo.areaId(), area == null ? null : area.name(),
                     parent == null ? null : parent.id(), parent == null ? null : parent.title(),
-                    view(todo, children, inToday)));
+                    view(todo, children, inToday, day)));
         }
         return new Board.TodayView(openCount, items);
     }
@@ -244,7 +262,16 @@ public class TodoService {
         return !todo.isDone() || todo.doneAt().plus(doneVisible).isAfter(now);
     }
 
-    private Board.TodoView view(Todo todo, List<Board.TodoView> children, Set<String> inToday) {
+    /**
+     * @param day heute - ein Plan von einem frueheren Tag kommt nicht mehr mit. „Heute"
+     *            hat keinen Tagesreset, die Aufgabe steht morgen noch da, aber 14:00 von
+     *            gestern ist kein Plan fuer heute.
+     */
+    private Board.TodoView view(Todo todo, List<Board.TodoView> children, Set<String> inToday, LocalDate day) {
+        Slot slot = todo.slot();
+        Board.SlotView slotView = slot == null
+                || LocalDate.ofInstant(slot.start(), clock.getZone()).isBefore(day)
+                ? null : new Board.SlotView(slot.start(), slot.end(), slot.minutes());
         return new Board.TodoView(todo.id(), todo.title(), todo.link(), todo.createdAt(), todo.doneAt(),
                 todo.isDone() ? todo.doneAt().plus(doneVisible) : null,
                 todo.dueAt(),
@@ -253,7 +280,8 @@ public class TodoService {
                         .sorted(Comparator.comparing(Reminder::at))
                         .map(r -> new Board.ReminderView(r.id(), r.at(), r.sentAt()))
                         .toList(),
-                children);
+                children,
+                slotView);
     }
 
     // MARK: - Bereiche
@@ -482,22 +510,35 @@ public class TodoService {
     public Board addToToday(String id) {
         synchronized (repository) {
             TodoData data = repository.load();
-            Todo todo = findTodo(data, id);
-            Set<String> inToday = new HashSet<>(data.today());
-            Todo parent = todo.parentId() == null ? null : findTodo(data, todo.parentId());
-            if (todo.isAdHoc() || inToday.contains(id) || (parent != null && coveredByParent(parent, inToday))) {
-                return board(data, false);
-            }
-            Set<String> children = new HashSet<>();
-            for (Todo other : data.todos()) {
-                if (id.equals(other.parentId())) {
-                    children.add(other.id());
-                }
-            }
-            List<String> today = new ArrayList<>(data.today().stream().filter(t -> !children.contains(t)).toList());
-            today.add(id);
-            return save(data.withToday(today));
+            TodoData pinned = pinned(data, findTodo(data, id));
+            return pinned == data ? board(data, false) : save(pinned);
         }
+    }
+
+    /**
+     * Der Stand mit der Aufgabe in „Heute" - oder {@code data} selbst, wenn sie schon
+     * dort steht (selbst, als Aufgabe ohne Bereich oder mit ihrer Aufgabe darueber).
+     * Einzeln geholte Unteraufgaben fallen dabei aus der Liste und von der Timeline:
+     * sie stehen jetzt mit ihr da, und nur Eintraege von „Heute" haben einen Platz darauf.
+     */
+    private TodoData pinned(TodoData data, Todo todo) {
+        String id = todo.id();
+        Set<String> inToday = new HashSet<>(data.today());
+        Todo parent = todo.parentId() == null ? null : findTodo(data, todo.parentId());
+        if (todo.isAdHoc() || inToday.contains(id) || (parent != null && coveredByParent(parent, inToday))) {
+            return data;
+        }
+        Set<String> children = new HashSet<>();
+        for (Todo other : data.todos()) {
+            if (id.equals(other.parentId())) {
+                children.add(other.id());
+            }
+        }
+        List<String> today = new ArrayList<>(data.today().stream().filter(t -> !children.contains(t)).toList());
+        today.add(id);
+        return new TodoData(data.areas(),
+                data.todos().stream().map(t -> children.contains(t.id()) ? t.withSlot(null) : t).toList(),
+                today);
     }
 
     /**
@@ -507,10 +548,47 @@ public class TodoService {
     public Board removeFromToday(String id) {
         synchronized (repository) {
             TodoData data = repository.load();
-            if (findTodo(data, id).isAdHoc()) {
+            Todo todo = findTodo(data, id);
+            if (todo.isAdHoc()) {
                 throw badRequest("Eine Aufgabe ohne Bereich gibt es nur in Heute.");
             }
-            return save(data.withToday(data.today().stream().filter(t -> !t.equals(id)).toList()));
+            // Raus aus „Heute" heisst auch runter von der Timeline - die zeigt nur „Heute".
+            return save(new TodoData(data.areas(),
+                    todo.slot() == null ? data.todos() : replace(data, todo.withSlot(null)).todos(),
+                    data.today().stream().filter(t -> !t.equals(id)).toList()));
+        }
+    }
+
+    // MARK: - Timeline
+
+    /**
+     * Legt eine Aufgabe auf die Timeline oder verschiebt sie dort. Steht sie noch
+     * nicht in „Heute", kommt sie dorthin (ans Ende) - die Timeline ist ein Blick
+     * auf „Heute", nicht daneben. So kann auch der Assistent „X um 14 Uhr" planen.
+     */
+    public Board setSlot(String id, SlotRequest request) {
+        synchronized (repository) {
+            if (request == null || request.start() == null) {
+                throw badRequest("Wann soll es losgehen?");
+            }
+            int minutes = request.minutes() == null ? DEFAULT_SLOT_MINUTES : request.minutes();
+            if (minutes < MIN_SLOT_MINUTES || minutes > MAX_SLOT_MINUTES) {
+                throw badRequest("Die Dauer muss zwischen " + MIN_SLOT_MINUTES + " Minuten und 24 Stunden liegen.");
+            }
+            TodoData data = repository.load();
+            Todo todo = findTodo(data, id);
+            TodoData pinned = pinned(data, todo);
+            Slot slot = new Slot(request.start().truncatedTo(ChronoUnit.MINUTES), minutes);
+            return save(replace(pinned, findTodo(pinned, id).withSlot(slot)));
+        }
+    }
+
+    /** Von der Timeline nehmen - in „Heute" bleibt die Aufgabe. Noch einmal aendert nichts. */
+    public Board clearSlot(String id) {
+        synchronized (repository) {
+            TodoData data = repository.load();
+            Todo todo = findTodo(data, id);
+            return todo.slot() == null ? board(data, false) : save(replace(data, todo.withSlot(null)));
         }
     }
 

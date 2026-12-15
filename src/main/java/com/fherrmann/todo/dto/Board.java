@@ -16,9 +16,16 @@ import java.util.List;
  * @param hiddenDoneCount erledigte Aufgaben, die aelter als die Sichtfrist
  *                        sind und deshalb nicht mitkommen - damit die
  *                        Oberflaeche „12 ältere erledigte" anbieten kann
+ * @param calendar        Felix' Termine von heute und morgen fuer die Timeline
+ *                        in Fokus (seit 15.12.), oder {@code null}, solange der
+ *                        Assistent noch keine geschickt hat
  */
 public record Board(List<AreaView> areas, TodayView today, boolean includesHidden, int hiddenDoneCount,
-                    Instant now) {
+                    Instant now, CalendarView calendar) {
+
+    public Board(List<AreaView> areas, TodayView today, boolean includesHidden, int hiddenDoneCount, Instant now) {
+        this(areas, today, includesHidden, hiddenDoneCount, now, null);
+    }
 
     public record AreaView(String id, String name, int position, int openCount,
                            int hiddenDoneCount, List<TodoView> todos) {
@@ -32,10 +39,37 @@ public record Board(List<AreaView> areas, TodayView today, boolean includesHidde
      * @param today        ob die Aufgabe selbst in „Heute" steht. Eine
      *                     Unteraufgabe, deren Aufgabe dort steht, kommt mit,
      *                     ohne selbst geholt zu sein - dann {@code false}.
+     * @param slot         wann sie eingeplant ist (Timeline), oder {@code null}.
+     *                     Ein Plan von gestern oder frueher kommt nicht mehr mit.
      */
     public record TodoView(String id, String title, String link, Instant createdAt, Instant doneAt,
                            Instant visibleUntil, LocalDate dueAt, boolean today, List<ReminderView> reminders,
-                           List<TodoView> children) {
+                           List<TodoView> children, SlotView slot) {
+
+        public TodoView(String id, String title, String link, Instant createdAt, Instant doneAt,
+                        Instant visibleUntil, LocalDate dueAt, boolean today, List<ReminderView> reminders,
+                        List<TodoView> children) {
+            this(id, title, link, createdAt, doneAt, visibleUntil, dueAt, today, reminders, children, null);
+        }
+    }
+
+    /** Ein Block auf der Timeline; {@code end} nur der Bequemlichkeit halber (start + minutes). */
+    public record SlotView(Instant start, Instant end, int minutes) {
+    }
+
+    /**
+     * Termine aus Felix' eigenen iCloud-Kalendern - der Assistent schickt sie alle
+     * paar Minuten ({@code PUT /api/calendar}), der Dienst reicht sie nur durch.
+     *
+     * @param syncedAt wann sie zuletzt kamen - die App kann einen alten Stand so kennzeichnen
+     * @param events   was heute oder morgen (Berliner Zeit) stattfindet, nach Beginn sortiert
+     */
+    public record CalendarView(Instant syncedAt, List<EventView> events) {
+    }
+
+    /** Ein Termin: nicht verschiebbar, nur zum Drumherum-Planen. */
+    public record EventView(String id, String title, Instant start, Instant end, boolean allDay,
+                            String calendar) {
     }
 
     public record ReminderView(String id, Instant at, Instant sentAt) {

@@ -1,5 +1,6 @@
 package com.fherrmann.todo.controller;
 
+import com.fherrmann.todo.calendar.CalendarStore;
 import com.fherrmann.todo.dto.Board;
 import com.fherrmann.todo.security.SecurityConfig;
 import com.fherrmann.todo.push.DeviceTokens;
@@ -47,6 +48,9 @@ class TodoControllerTest {
 
     @MockitoBean
     private DeviceTokens devices;
+
+    @MockitoBean
+    private CalendarStore calendar;
 
     private MockMvc mockMvc;
 

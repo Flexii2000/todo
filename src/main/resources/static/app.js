@@ -174,6 +174,11 @@
     if (todo.reminders && todo.reminders.length) {
       title.append(el("span", "bell", "⏰ " + todo.reminders.length));
     }
+    // Eingeplant auf der Timeline in Fokus (seit 15.12.) - hier nur zu sehen.
+    if (todo.slot) {
+      const hm = (iso) => new Date(iso).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+      title.append(el("span", "bell", "🕒 " + hm(todo.slot.start) + "–" + hm(todo.slot.end)));
+    }
     li.append(box, title);
     // Aufklappen: Faelligkeit und Erinnerungen. Ein Klick auf den Text.
     title.style.cursor = "pointer";

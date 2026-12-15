@@ -38,6 +38,24 @@ Seiten im selben Tab. Daneben **„Heute"**: im Browser ein zweiter Reiter
     Aufgabe geholt, fällt die einzelne aus der Liste — sonst stünde sie doppelt.
   - Neu Geholtes kommt **ans Ende**. Rausnehmen lässt die Aufgabe in ihrem
     Bereich; eine ohne Bereich lässt sich nur abhaken oder löschen.
+- **Timeline in „Heute"** (seit 2026-12-15, Felix): in Fokus zieht man
+  Aufgaben aus „Heute" auf eine Uhrzeit (Raster 15 min, Start 30 min, Länge am
+  unteren Rand). Der Dienst speichert das als `slot` an der Aufgabe — so ist der
+  Plan auf allen Geräten gleich, und der Assistent sieht ihn. Regeln:
+  - Einplanen holt die Aufgabe nach „Heute", falls sie dort noch nicht steht.
+    Aus „Heute" nehmen nimmt sie auch von der Timeline; von der Timeline nehmen
+    lässt sie in „Heute".
+  - Ein Plan von gestern kommt nicht mehr mit (`slot: null`), die Aufgabe bleibt
+    in „Heute" (kein Tagesreset). Einer für morgen kommt mit.
+  - Holt man eine Aufgabe, deren Unteraufgaben einzeln eingeplant waren, fallen
+    die von der Timeline — sie stehen jetzt unter ihr.
+  - Abhaken und Ändern lassen den Plan stehen.
+  - Daneben **Felix' Termine** als feste graue Blöcke. Der Dienst hat keinen
+    Zugang zu iCloud: der Hintergrunddienst des Assistenten
+    (`assistant-hintergrund`, Repo `assistant`) liest Felix' eigene Kalender
+    alle 5 Minuten per CalDAV und schickt sie mit `PUT /api/calendar`. Der Dienst
+    merkt sich den letzten Stand (`data/calendar.json`) und legt jedem Brett die
+    Termine von heute und morgen bei (`calendar`, mit `syncedAt`).
 - **Link** je Aufgabe, optional — für Aufgaben, die ein anderer Dienst anlegt
   (Torbens Feature-Wünsche landen als Unteraufgabe unter „Healthy“ mit Link
   auf ihre Wunsch-Seite). Im Browser und in Fokus ein kleines ↗ neben dem
@@ -90,12 +108,18 @@ Antwort ist das ganze Brett** (`Board`).
 | POST | `/api/todos/{id}/today` | nach „Heute" holen, ans Ende (idempotent; steht ihre Aufgabe schon dort, passiert nichts) |
 | DELETE | `/api/todos/{id}/today` | aus „Heute" nehmen; bei einer Aufgabe ohne Bereich 400 |
 | PUT | `/api/today` | `{ids}` — die Reihenfolge, zuerst oben. Unbekannte Kennungen zählen nicht, nicht genannte rutschen ans Ende |
+| PUT | `/api/todos/{id}/slot` | `{start, minutes?}` — auf die Timeline legen oder verschieben; `start` ein Zeitpunkt mit Zone (Sekunden fallen weg), `minutes` 5–1440, ohne 30. Holt nach „Heute" |
+| DELETE | `/api/todos/{id}/slot` | von der Timeline nehmen (idempotent); in „Heute" bleibt sie |
+| PUT | `/api/calendar` | `{events: [{id?, title, start, end?, allDay?, calendar?}]}` → 204, ohne Brett. Ersetzt den ganzen Stand; ein ungültiger Termin (kein Beginn, Ende vor Beginn) lehnt alles ab (400). Schickt der Assistent |
 
 ```
-Board     areas[], today, includesHidden, hiddenDoneCount, now
+Board     areas[], today, includesHidden, hiddenDoneCount, now, calendar | null
 AreaView  id, name, position, openCount, hiddenDoneCount, todos[]
 TodoView  id, title, link | null, createdAt, doneAt | null, visibleUntil | null,
-          dueAt | null, today, reminders[] {id, at, sentAt | null}, children[]
+          dueAt | null, today, reminders[] {id, at, sentAt | null}, children[],
+          slot | null {start, end, minutes}
+Calendar  syncedAt, events[] {id, title, start, end, allDay, calendar}
+          (heute und morgen, nach Beginn; null, solange nie etwas kam)
 TodayView openCount, items[]
 TodayItem areaId | null, areaName | null, parentId | null, parentTitle | null, todo (TodoView)
 ```
@@ -137,10 +161,13 @@ Verschicken seinen alten Stand zurück, und was in der Zwischenzeit dazukam, war
 
 ## Daten
 
+`data/calendar.json` — der letzte Stand der Termine vom Assistenten (seit
+2026-12-15); fehlt oder kaputt heißt: keine Termine, bis der nächste kommt.
+
 `data/todo.json` — Bereiche, Aufgaben und `today`, die Kennungen in „Heute"
 in Felix' Reihenfolge (Aufgaben ohne Bereich haben `areaId: null`). Geschrieben
 wird erst daneben, dann umbenannt. Neue Felder sind optional: eine ältere Datei
-ohne `link`, `reminders` oder `today` lädt weiter, dann eben ohne. Wer
+ohne `link`, `reminders`, `today` oder `slot` lädt weiter, dann eben ohne. Wer
 `TodoData` ändert, nimmt `today` mit (`withTodos`, `withAreas`) — einen
 Konstruktor mit nur zwei Feldern gibt es absichtlich nicht mehr. Kein Archiv-Mechanismus:
 „verschwunden" ist eine Frage der Sichtfrist beim Lesen, nicht des Speicherns.

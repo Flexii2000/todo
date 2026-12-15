@@ -1,10 +1,13 @@
 package com.fherrmann.todo.controller;
 
+import com.fherrmann.todo.calendar.CalendarStore;
+import com.fherrmann.todo.calendar.CalendarUpload;
 import com.fherrmann.todo.dto.AreaRequest;
 import com.fherrmann.todo.dto.DeviceRegistration;
 import com.fherrmann.todo.dto.ReminderRequest;
 import com.fherrmann.todo.push.DeviceTokens;
 import com.fherrmann.todo.dto.Board;
+import com.fherrmann.todo.dto.SlotRequest;
 import com.fherrmann.todo.dto.TodayOrder;
 import com.fherrmann.todo.dto.TodoRequest;
 import com.fherrmann.todo.service.TodoService;
@@ -27,10 +30,12 @@ public class TodoController {
 
     private final TodoService service;
     private final DeviceTokens devices;
+    private final CalendarStore calendar;
 
-    public TodoController(TodoService service, DeviceTokens devices) {
+    public TodoController(TodoService service, DeviceTokens devices, CalendarStore calendar) {
         this.service = service;
         this.devices = devices;
+        this.calendar = calendar;
     }
 
     /** @param all auch erledigte Aufgaben, die aelter als die Sichtfrist sind */
@@ -116,5 +121,27 @@ public class TodoController {
     @PutMapping("/today")
     public Board orderToday(@RequestBody TodayOrder order) {
         return service.orderToday(order);
+    }
+
+    /** Auf die Timeline legen oder dort verschieben; holt die Aufgabe dabei nach „Heute". */
+    @PutMapping("/todos/{id}/slot")
+    public Board setSlot(@PathVariable String id, @RequestBody SlotRequest request) {
+        return service.setSlot(id, request);
+    }
+
+    /** Von der Timeline nehmen; in „Heute" bleibt sie. */
+    @DeleteMapping("/todos/{id}/slot")
+    public Board clearSlot(@PathVariable String id) {
+        return service.clearSlot(id);
+    }
+
+    /**
+     * Felix' Termine der naechsten Tage, vom Assistenten (alle paar Minuten, jedes Mal
+     * vollstaendig). Antwortet ohne Brett - der Assistent braucht keins.
+     */
+    @PutMapping("/calendar")
+    public ResponseEntity<Void> putCalendar(@RequestBody CalendarUpload upload) {
+        calendar.replace(upload);
+        return ResponseEntity.noContent().build();
     }
 }

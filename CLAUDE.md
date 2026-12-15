@@ -35,6 +35,12 @@ Tab in der iOS-App Fokus (`~/Server-Projects/cockpit-ios`).
   bleibt darin; ob es zu sehen ist (heute erledigt), entscheidet das Lesen.
   Aufgaben **ohne Bereich** (`areaId: null`) gibt es nur dort — jeder Code, der
   `areaId()` vergleicht, muss `null` aushalten. Regeln im README.
+- **Der Zeitplan (`slot`) ist ein Blick auf „Heute"** (seit 15.12.): Einplanen
+  holt nach „Heute", Rausnehmen nimmt von der Timeline, ein Plan von gestern
+  kommt nicht mehr mit. `PUT /api/todos/{id}` lässt ihn stehen (ältere Clients
+  kennen das Feld nicht). Termine (`Board.calendar`) kommen vom Assistenten per
+  `PUT /api/calendar` - der Dienst bekommt **keinen** iCloud-Zugang, das
+  App-Passwort bleibt beim Assistenten (`deploy/setup-kalender.sh` dort).
 - **Erinnerungen schickt der Dienst**, nicht die App (`ReminderScheduler`,
   jede Minute). Eine erledigte Aufgabe erinnert an nichts mehr; eine um mehr
   als eine Stunde verpasste Erinnerung ist verpasst. Beides wird als
